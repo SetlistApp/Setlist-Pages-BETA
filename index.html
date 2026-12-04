@@ -144,6 +144,7 @@ function scaleStylesheet(sheet) {
   return scaled;
 }
 const TABS = ["Setlist", "Not In Show", "Originals", "All Songs"];
+const DELETED_SONG_KEEP_DAYS = 30;
 const SONG_HOME_SECTIONS = ["Set 1", "Set 2", "Not In Show"];
 const VIEW_IDS = ["view1", "view2", "view3", "view4", "view5"];
 const DEFAULT_VIEW_NAMES = ["Alex", "Nick", "Caleb", "Dan", "All"];
@@ -239,6 +240,10 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("path", { d: "M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" }), /* @__PURE__ */ React.createElement("path", { d: "M19 10v2a7 7 0 0 1-14 0v-2" }), /* @__PURE__ */ React.createElement("line", { x1: "12", y1: "19", x2: "12", y2: "23" }), /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "23", x2: "16", y2: "23" }));
     case "list":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "6", x2: "21", y2: "6" }), /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "12", x2: "21", y2: "12" }), /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "18", x2: "21", y2: "18" }), /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "6", x2: "3.01", y2: "6" }), /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "12", x2: "3.01", y2: "12" }), /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "18", x2: "3.01", y2: "18" }));
+    case "minusCircle":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "10" }), /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "12", x2: "16", y2: "12" }));
+    case "rotateCcw":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("polyline", { points: "1 4 1 10 7 10" }), /* @__PURE__ */ React.createElement("path", { d: "M3.51 15a9 9 0 1 0 2.13-9.36L1 10" }));
     case "x":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("line", { x1: "18", y1: "6", x2: "6", y2: "18" }), /* @__PURE__ */ React.createElement("line", { x1: "6", y1: "6", x2: "18", y2: "18" }));
     case "check":
@@ -553,7 +558,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.0.8.3";
+const APP_VERSION = "2.0.9-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1559,7 +1564,9 @@ function UploadToast({ uploads, onRetry, onRetryNow, onDiscard, onSaveCopy }) {
   ), /* @__PURE__ */ React.createElement("button", { onClick: () => onSaveCopy(focus.uploadId), style: btn }, "Save copy"), /* @__PURE__ */ React.createElement("button", { onClick: () => onRetry(focus.uploadId), style: btnGold }, "Retry"))));
 }
 function App() {
-  const [songs, setSongs] = useState(null);
+  const [allSongs, setSongs] = useState(null);
+  const songs = useMemo(() => allSongs ? allSongs.filter((s) => !s.deletedAt) : null, [allSongs]);
+  const deletedSongs = useMemo(() => allSongs ? allSongs.filter((s) => s.deletedAt) : [], [allSongs]);
   const [sectionOrder, setSectionOrder] = useState(["Set 1", "Set 2"]);
   const [songOrder, setSongOrder] = useState({ "Set 1": [], "Set 2": [], "Not In Show": [] });
   const [setlists, setSetlists] = useState([]);
@@ -1578,6 +1585,7 @@ function App() {
   const [showDriveReviewScreen, setShowDriveReviewScreen] = useState(false);
   const [showDriveFolderSettings, setShowDriveFolderSettings] = useState(false);
   const [showRecentEdits, setShowRecentEdits] = useState(false);
+  const [showRecentlyDeleted, setShowRecentlyDeleted] = useState(false);
   const undoStackRef = useRef([]);
   const redoStackRef = useRef([]);
   const [undoLen, setUndoLen] = useState(0);
@@ -1609,8 +1617,8 @@ function App() {
   const uploadPumpingRef = useRef(false);
   const uploadTimerRef = useRef(null);
   const pumpUploadsRef = useRef(null);
-  const songsRef = useRef(songs);
-  songsRef.current = songs;
+  const songsRef = useRef(allSongs);
+  songsRef.current = allSongs;
   function setUploadList(next) {
     uploadsRef.current = next;
     setUploads(next);
@@ -2386,6 +2394,7 @@ function App() {
         pruneChangeLog();
         setSongs(songsWithLocalEdits(data.songs));
         recoverHeldEdits(data.songs);
+        purgeOldDeletedSongs(data.songs);
         setSectionOrder(data.sectionOrder);
         setSongOrder(data.songOrder);
         const loadedSetlists = Array.isArray(data.setlists) ? data.setlists : [];
@@ -2522,7 +2531,7 @@ function App() {
       recoverHeldEdits(data.songs);
       const nextSetlists = Array.isArray(data.setlists) ? data.setlists : [];
       const nextDefaultId = data.defaultSetlistId && nextSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
-      const changed = stableStringify(songsWithPendingApplied) !== stableStringify(songs) || stableStringify(data.sectionOrder) !== stableStringify(sectionOrder) || stableStringify(data.songOrder) !== stableStringify(songOrder) || stableStringify(nextSetlists) !== stableStringify(setlists) || nextDefaultId !== defaultSetlistId || stableStringify(data.sectionDefs) !== stableStringify(sectionDefs) || stableStringify(data.views) !== stableStringify(views);
+      const changed = stableStringify(songsWithPendingApplied) !== stableStringify(allSongs) || stableStringify(data.sectionOrder) !== stableStringify(sectionOrder) || stableStringify(data.songOrder) !== stableStringify(songOrder) || stableStringify(nextSetlists) !== stableStringify(setlists) || nextDefaultId !== defaultSetlistId || stableStringify(data.sectionDefs) !== stableStringify(sectionDefs) || stableStringify(data.views) !== stableStringify(views);
       if (data.isBeta) setIsBeta(true);
       setSongs(songsWithPendingApplied);
       setSectionOrder(data.sectionOrder);
@@ -2936,7 +2945,20 @@ function App() {
     setOpenId(id);
   }
   function deleteSong(id) {
-    setSongs((prev) => prev.filter((s) => s.id !== id));
+    const deletedFrom = [];
+    setlists.forEach((sl) => {
+      (sl.sets || []).forEach((sec) => {
+        const index = (sec.songIds || []).indexOf(id);
+        if (index !== -1) deletedFrom.push({ setlistId: sl.id, setName: sec.name, index });
+      });
+    });
+    const patch = {
+      deletedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      deletedBy: views && views[activeViewId] ? views[activeViewId].name : "",
+      deletedFrom
+    };
+    setSongs((prev) => prev.map((s) => s.id === id ? { ...s, ...patch } : s));
+    scheduleSongSave(id, patch);
     setSetlists(
       (prev) => prev.map((sl) => {
         const sets = (sl.sets || []).map((sec) => ({ ...sec, songIds: (sec.songIds || []).filter((x) => x !== id) }));
@@ -2946,7 +2968,46 @@ function App() {
       })
     );
     setOpenId(null);
-    scheduleSongDelete(id);
+  }
+  function restoreSong(id) {
+    const song = (allSongs || []).find((s) => s.id === id);
+    if (!song) return;
+    const from = Array.isArray(song.deletedFrom) ? song.deletedFrom : [];
+    const patch = { deletedAt: null, deletedBy: null, deletedFrom: null };
+    setSongs((prev) => prev.map((s) => s.id === id ? { ...s, ...patch } : s));
+    scheduleSongSave(id, patch);
+    if (from.length) {
+      setSetlists(
+        (prev) => prev.map((sl) => {
+          const spots = from.filter((f) => f && f.setlistId === sl.id);
+          if (!spots.length) return sl;
+          if ((sl.sets || []).some((sec) => (sec.songIds || []).includes(id))) return sl;
+          let changed = false;
+          const sets = (sl.sets || []).map((sec) => {
+            const spot = spots.find((f) => f.setName === sec.name);
+            if (!spot || changed) return sec;
+            changed = true;
+            const ids = (sec.songIds || []).slice();
+            ids.splice(Math.max(0, Math.min(Number(spot.index) || 0, ids.length)), 0, id);
+            return { ...sec, songIds: ids };
+          });
+          if (!changed) return sl;
+          scheduleSetlistSetsSave(sl.id, sets, sl.sets);
+          return { ...sl, sets };
+        })
+      );
+    }
+  }
+  const purgedRef = useRef(false);
+  function purgeOldDeletedSongs(serverSongs) {
+    if (purgedRef.current) return;
+    purgedRef.current = true;
+    const cutoff = Date.now() - DELETED_SONG_KEEP_DAYS * 24 * 60 * 60 * 1e3;
+    const old = (serverSongs || []).filter((s) => s.deletedAt && Date.parse(s.deletedAt) < cutoff);
+    if (!old.length) return;
+    const oldIds = new Set(old.map((s) => s.id));
+    setSongs((prev) => (prev || []).filter((s) => !oldIds.has(s.id)));
+    old.forEach((s) => scheduleSongDelete(s.id));
   }
   function commitSetlistSongReorder(newSongOrderPartial) {
     persistActiveSetlistSets(setsFromMap({ ...slSongOrder, ...newSongOrderPartial }, slSectionOrder));
@@ -3165,7 +3226,16 @@ function App() {
       canRedo: redoLen > 0,
       onUndo: performUndo,
       onRedo: performRedo,
-      onCopySetlist: activeSetlist ? () => setShowCopySheet(true) : null
+      onCopySetlist: activeSetlist ? () => setShowCopySheet(true) : null,
+      deletedCount: deletedSongs.length,
+      onOpenRecentlyDeleted: () => setShowRecentlyDeleted(true)
+    }
+  ), showRecentlyDeleted && /* @__PURE__ */ React.createElement(
+    RecentlyDeletedScreen,
+    {
+      songs: deletedSongs,
+      onRestore: restoreSong,
+      onClose: () => setShowRecentlyDeleted(false)
     }
   ), showRecentEdits && /* @__PURE__ */ React.createElement(
     GlobalUndoHistoryModal,
@@ -3329,6 +3399,7 @@ function App() {
         return null;
       })(),
       onSetAssignment: (targetSetName) => moveSongToSet(openSong.id, targetSetName),
+      setlistName: activeSetlist ? activeSetlist.name || "setlist" : "",
       canUndo: undoLen > 0,
       canRedo: redoLen > 0,
       onUndo: performUndo,
@@ -3439,7 +3510,7 @@ function ViewPickerModal({ views, currentViewId, onPick }) {
     );
   }))));
 }
-function Header({ isBeta, saveState, syncStatus, onRefresh, refreshing, manualRefreshing, onBeforeReload, openTodoCount, onOpenTodoScreen, lastSaveError, driveNeedsAttentionCount, onOpenDriveReview, views, activeViewId, onSelectView, onOpenRecentEdits, canUndo, canRedo, onUndo, onRedo, onCopySetlist }) {
+function Header({ isBeta, saveState, syncStatus, onRefresh, refreshing, manualRefreshing, onBeforeReload, openTodoCount, onOpenTodoScreen, lastSaveError, driveNeedsAttentionCount, onOpenDriveReview, views, activeViewId, onSelectView, onOpenRecentEdits, canUndo, canRedo, onUndo, onRedo, onCopySetlist, deletedCount, onOpenRecentlyDeleted }) {
   const [showMenu, setShowMenu] = useState(false);
   const [showZoomControl, setShowZoomControl] = useState(false);
   useCloseMenuOnOutsideClick(showMenu, () => setShowMenu(false));
@@ -3512,6 +3583,18 @@ function Header({ isBeta, saveState, syncStatus, onRefresh, refreshing, manualRe
     },
     /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 14, color: "var(--dim)" }),
     "Recent edits"
+  ), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      onClick: () => {
+        onOpenRecentlyDeleted();
+        setShowMenu(false);
+      },
+      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8 }
+    },
+    /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 14, color: "var(--dim)" }),
+    /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Recently deleted"),
+    deletedCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.deletedMenuCount }, deletedCount)
   ), onCopySetlist && /* @__PURE__ */ React.createElement(
     "button",
     {
@@ -5208,6 +5291,40 @@ function AddSectionModal({ onClose, onAdd }) {
     "Add section"
   )))));
 }
+function deletedAgo(iso) {
+  const t = Date.parse(iso);
+  if (!t) return "";
+  const days = Math.floor((Date.now() - t) / 864e5);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return days + " days ago";
+}
+function deletedDaysLeft(iso) {
+  const t = Date.parse(iso);
+  if (!t) return DELETED_SONG_KEEP_DAYS;
+  return Math.max(0, DELETED_SONG_KEEP_DAYS - Math.floor((Date.now() - t) / 864e5));
+}
+function RecentlyDeletedScreen({ songs, onRestore, onClose }) {
+  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
+  const sorted = useMemo(() => [...songs].sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))), [songs]);
+  return /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      style: {
+        ...styles.todoScreenOverlay,
+        transform: `translateX(${swipeX}px)`,
+        transition: swiping ? "none" : "transform 0.25s ease",
+        boxShadow: swipeX > 0 ? "-8px 0 24px rgba(0,0,0,0.35)" : "none"
+      },
+      onTouchStart: handleSwipeStart
+    },
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Back" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, "Recently deleted")),
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody }, /* @__PURE__ */ React.createElement("div", { style: styles.deletedIntro }, "Deleted songs stay here for ", DELETED_SONG_KEEP_DAYS, " days with all their notes, recordings and lyrics, then they're gone for good."), /* @__PURE__ */ React.createElement("div", { style: styles.deletedList }, sorted.map((s) => {
+      const left = deletedDaysLeft(s.deletedAt);
+      return /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.deletedRow }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: styles.rowTitle }, s.title || "Untitled"), /* @__PURE__ */ React.createElement("div", { style: styles.deletedMeta }, "Deleted ", deletedAgo(s.deletedAt), s.deletedBy ? " by " + s.deletedBy : "", " \xB7 ", left === 1 ? "1 day" : left + " days", " left")), /* @__PURE__ */ React.createElement("button", { onClick: () => onRestore(s.id), style: styles.deletedRestoreBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "rotateCcw", size: 13, color: "var(--gold)" }), "Restore"));
+    }), sorted.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No deleted songs."))))
+  );
+}
 function DriveFolderSettingsScreen({ initialUrl, onSave, onClose }) {
   const [url, setUrl] = useState(initialUrl || "");
   const [saving, setSaving] = useState(false);
@@ -5847,6 +5964,7 @@ function SongDetail({
   setNames,
   songSetName,
   onSetAssignment,
+  setlistName,
   canUndo,
   canRedo,
   onUndo,
@@ -6060,7 +6178,19 @@ function SongDetail({
         style: { ...styles.dotSwatch, background: c.value || "transparent", border: c.value ? "1px solid rgba(0,0,0,0.2)" : "1px dashed var(--dim)" },
         title: c.label
       }
-    )))), /* @__PURE__ */ React.createElement(AutoGrowTextarea, { value: song.title, onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: styles.titleInputTop }), /* @__PURE__ */ React.createElement("div", { style: styles.topRightIcons }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ React.createElement("div", { style: styles.metaMenu }, confirmDelete ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.sectionMenuConfirmText }, "Delete this song? This can't be undone."), /* @__PURE__ */ React.createElement("button", { onClick: onDelete, style: { ...styles.sectionMenuItem, color: "var(--needs)", fontWeight: 600 } }, "Yes, delete"), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDelete(false), style: styles.sectionMenuItem }, "Cancel")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuLabel }, "Viewing as"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 4, marginBottom: 12 } }, renamingView ? /* @__PURE__ */ React.createElement(
+    )))), /* @__PURE__ */ React.createElement(AutoGrowTextarea, { value: song.title, onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: styles.titleInputTop }), /* @__PURE__ */ React.createElement("div", { style: styles.topRightIcons }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ React.createElement("div", { style: confirmDelete ? { ...styles.metaMenu, width: 260 } : styles.metaMenu }, confirmDelete ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmTitle }, "Delete song from app. Are you sure?"), /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmText }, "Takes it out of every setlist. Anyone can bring it back from Recently deleted for 30 days."), songSetName && setlistName && /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => {
+          onSetAssignment("Not In Show");
+          setConfirmDelete(false);
+          setShowMetaMenu(false);
+        },
+        style: styles.deleteConfirmInsteadBtn
+      },
+      "Just remove from ",
+      setlistName
+    ), /* @__PURE__ */ React.createElement("button", { onClick: onDelete, style: { ...styles.sectionMenuItem, display: "block", width: "100%", color: "var(--needs)", fontWeight: 600 } }, "Yes, delete song"), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDelete(false), style: { ...styles.sectionMenuItem, display: "block", width: "100%" } }, "Cancel")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuLabel }, "Viewing as"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 4, marginBottom: 12 } }, renamingView ? /* @__PURE__ */ React.createElement(
       "input",
       {
         autoFocus: true,
@@ -6149,7 +6279,19 @@ function SongDetail({
       },
       /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 14, color: "var(--dim)" }),
       "Edit history"
-    ), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDelete(true), style: { ...styles.sectionMenuItem, color: "var(--needs)" } }, "Delete song")))))),
+    ), songSetName && setlistName && /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => {
+          onSetAssignment("Not In Show");
+          setShowMetaMenu(false);
+        },
+        style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }
+      },
+      /* @__PURE__ */ React.createElement(Icon, { name: "minusCircle", size: 14, color: "var(--dim)" }),
+      "Remove from ",
+      setlistName
+    ), /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuDivider }), /* @__PURE__ */ React.createElement("button", { onClick: () => setConfirmDelete(true), style: { ...styles.sectionMenuItem, color: "var(--needs)" } }, "Delete song")))))),
     /* @__PURE__ */ React.createElement("div", { style: styles.songTabBar }, SONG_DETAIL_TABS.map((t) => /* @__PURE__ */ React.createElement(
       "button",
       {
@@ -6462,6 +6604,12 @@ const rawStyles = {
   betaLogo: { background: "#c2410c", color: "#fff", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, letterSpacing: "0.06em", padding: "4px 10px", borderRadius: 6, textTransform: "uppercase", lineHeight: 1 },
   todoHeaderBtn: { position: "relative", background: "none", border: "none", display: "flex", padding: 4 },
   todoHeaderBadge: { position: "absolute", top: -2, right: -4, background: "var(--gold)", color: "var(--bg)", fontSize: 9, fontWeight: 600, borderRadius: 8, padding: "1px 4px", minWidth: 13, textAlign: "center" },
+  deletedMenuCount: { color: "var(--dim)", fontSize: 12, fontFamily: "var(--mono)" },
+  deletedList: { display: "flex", flexDirection: "column", gap: 6 },
+  deletedIntro: { fontSize: 12.5, color: "var(--dim)", lineHeight: 1.45, padding: "10px 2px 14px" },
+  deletedRow: { display: "flex", alignItems: "center", gap: 12, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 12px 12px 16px" },
+  deletedMeta: { fontSize: 12, color: "var(--dim)", marginTop: 3 },
+  deletedRestoreBtn: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "transparent", border: "1.5px solid rgba(227,168,59,0.45)", color: "var(--gold)", borderRadius: 8, padding: "7px 11px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, cursor: "pointer" },
   driveMenuBadge: { background: "var(--gold)", color: "var(--bg)", fontSize: 10, fontWeight: 600, borderRadius: 8, padding: "1px 6px", minWidth: 15, textAlign: "center" },
   logoImg: { height: 34, width: "auto", display: "block" },
   saveTag: { fontFamily: "var(--body)", fontSize: 12, color: "var(--dim)", minWidth: 54, textAlign: "right" },
@@ -6615,6 +6763,9 @@ const rawStyles = {
   sectionRenameInput: { flex: 1, background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 6, padding: "4px 6px", color: "var(--text)", fontSize: 16.5, fontFamily: "var(--display)", fontWeight: 600, minWidth: 0 },
   sectionMenu: { position: "absolute", top: "100%", right: 0, marginTop: 4, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 4, minWidth: 150, zIndex: 20, boxShadow: "0 8px 20px rgba(0,0,0,0.4)", display: "flex", flexDirection: "column" },
   sectionMenuItem: { background: "none", border: "none", color: "var(--text)", textAlign: "left", padding: "8px 10px", fontSize: 13, cursor: "pointer", borderRadius: 6 },
+  deleteConfirmTitle: { fontSize: 13, fontWeight: 600, color: "var(--text)", padding: "6px 8px 4px", maxWidth: 230 },
+  deleteConfirmText: { fontSize: 12, color: "var(--dim)", padding: "0 8px 10px", maxWidth: 230, lineHeight: 1.4 },
+  deleteConfirmInsteadBtn: { display: "block", width: "100%", background: "var(--gold)", border: "none", color: "var(--bg)", textAlign: "left", padding: "9px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", borderRadius: 7, margin: "0 0 4px" },
   sectionMenuConfirmText: { fontSize: 12, color: "var(--text)", padding: "6px 8px 8px", maxWidth: 170, lineHeight: 1.4 },
   addSectionWrap: { marginTop: 8, marginBottom: 10 },
   addSectionBtn: { display: "flex", alignItems: "center", justifyContent: "center", gap: 6, background: "none", border: "1px dashed var(--line)", color: "var(--dim)", borderRadius: 8, padding: "9px 12px", fontSize: 12.5, cursor: "pointer", width: "100%" },
