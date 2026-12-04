@@ -222,6 +222,8 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("line", { x1: "12", y1: "5", x2: "12", y2: "19" }), /* @__PURE__ */ React.createElement("line", { x1: "5", y1: "12", x2: "19", y2: "12" }));
     case "chevronLeft":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("polyline", { points: "15 18 9 12 15 6" }));
+    case "columns":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "2" }), /* @__PURE__ */ React.createElement("line", { x1: "12", y1: "3", x2: "12", y2: "21" }));
     case "chevronRight":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("polyline", { points: "9 18 15 12 9 6" }));
     case "chevronDown":
@@ -529,13 +531,109 @@ function normalizeSets(sets) {
   const src = Array.isArray(sets) && sets.length ? sets : DEFAULT_SETS;
   const out = src.map((s, i) => {
     const n = Number(s && s.breakAfterMin);
+    const spots = normalizeSpots(s && s.spots);
     return {
       name: "Set " + (i + 1),
       songIds: Array.isArray(s && s.songIds) ? s.songIds.slice() : [],
-      breakAfterMin: Number.isFinite(n) && n > 0 ? Math.round(n) : 0
+      breakAfterMin: Number.isFinite(n) && n > 0 ? Math.round(n) : 0,
+      ...spots ? { spots } : {}
     };
   });
   if (out.length) out[out.length - 1].breakAfterMin = 0;
+  return out;
+}
+const MAX_SPOTS = 99;
+function normalizeSpots(spots) {
+  if (!spots || typeof spots !== "object") return null;
+  const count = Math.round(Number(spots.count));
+  if (!Number.isFinite(count) || count < 0) return null;
+  const c = Math.min(MAX_SPOTS, count);
+  const blanks = Array.from(new Set((Array.isArray(spots.blanks) ? spots.blanks : []).map(Number).filter((b) => Number.isInteger(b) && b >= 0 && b < c))).sort((a, b) => a - b);
+  return { count: c, blanks };
+}
+function spotLayout(ids, spots) {
+  const sp = normalizeSpots(spots);
+  if (!sp) return ids.slice();
+  const blanks = sp.blanks.slice();
+  while (ids.length + blanks.length > sp.count && blanks.length) blanks.pop();
+  const count = Math.max(sp.count, ids.length + blanks.length);
+  const isBlank = new Set(blanks);
+  const out = [];
+  let k = 0;
+  for (let i = 0; i < count; i++) out.push(isBlank.has(i) || k >= ids.length ? null : ids[k++]);
+  return out;
+}
+function spotsOfLayout(layout) {
+  const blanks = [];
+  layout.forEach((id, i) => {
+    if (!id) blanks.push(i);
+  });
+  return { count: layout.length, blanks };
+}
+function cloneLayouts(layouts) {
+  const out = {};
+  Object.keys(layouts).forEach((k) => {
+    out[k] = layouts[k].slice();
+  });
+  return out;
+}
+function spotFill(layouts, set, index, id) {
+  const L = cloneLayouts(layouts);
+  if (!L[set]) return L;
+  Object.keys(L).forEach((k) => {
+    L[k] = L[k].map((x) => x === id ? null : x);
+  });
+  const arr = L[set];
+  while (arr.length <= index) arr.push(null);
+  if (!arr[index]) {
+    arr[index] = id;
+    return L;
+  }
+  arr.splice(index, 0, id);
+  const free = arr.indexOf(null, index + 1);
+  if (free !== -1) arr.splice(free, 1);
+  return L;
+}
+function spotClear(layouts, set, index) {
+  const L = cloneLayouts(layouts);
+  if (L[set] && index < L[set].length) L[set][index] = null;
+  return L;
+}
+function spotMove(layouts, from, to) {
+  const L = cloneLayouts(layouts);
+  const src = L[from.set], dst = L[to.set];
+  if (!src || !dst) return L;
+  const id = src[from.index];
+  if (!id || from.set === to.set && from.index === to.index) return L;
+  const onBlank = to.index >= dst.length || !dst[to.index];
+  if (from.set === to.set) {
+    if (onBlank) {
+      src[from.index] = null;
+      while (src.length <= to.index) src.push(null);
+      src[to.index] = id;
+    } else {
+      src.splice(from.index, 1);
+      src.splice(to.index, 0, id);
+    }
+    return L;
+  }
+  src[from.index] = null;
+  if (onBlank) {
+    while (dst.length <= to.index) dst.push(null);
+    dst[to.index] = id;
+    return L;
+  }
+  dst.splice(to.index, 0, id);
+  const free = dst.indexOf(null, to.index + 1);
+  if (free !== -1) dst.splice(free, 1);
+  return L;
+}
+function spotResize(layout, n) {
+  const filled = layout.filter(Boolean).length;
+  const target = Math.max(filled, Math.min(MAX_SPOTS, Math.max(0, Math.round(Number(n) || 0))));
+  const out = layout.slice();
+  while (out.length < target) out.push(null);
+  for (let i = out.length - 1; i >= 0 && out.length > target; i--) if (!out[i]) out.splice(i, 1);
   return out;
 }
 function defaultViews(allIds) {
@@ -562,6 +660,20 @@ const PREF_VIEW_KEY = storageKey(LEGACY_PREF_VIEW_KEY, storageChannel());
 const PREF_SETLIST_KEY = storageKey(LEGACY_PREF_SETLIST_KEY, storageChannel());
 const PREF_LAST_SEEN_DEFAULT_KEY = storageKey(LEGACY_PREF_LAST_SEEN_DEFAULT_KEY, storageChannel());
 const PREF_ARR_COL_KEY = "bandSetlist_arrColPct";
+const PREF_SETLIST_MODE_KEY = "bandSetlist_setlistMode";
+function loadSetlistMode() {
+  try {
+    return localStorage.getItem(PREF_SETLIST_MODE_KEY) === "grid" ? "grid" : "list";
+  } catch (e) {
+    return "list";
+  }
+}
+function saveSetlistMode(mode) {
+  try {
+    localStorage.setItem(PREF_SETLIST_MODE_KEY, mode);
+  } catch (e) {
+  }
+}
 const RELOAD_SNAPSHOT_KEY = storageKey(LEGACY_RELOAD_SNAPSHOT_KEY, storageChannel());
 const RELOAD_SNAPSHOT_MAX_AGE_MS = 6e4;
 const PENDING_EDITS_KEY = storageKey(LEGACY_PENDING_EDITS_KEY, storageChannel());
@@ -576,7 +688,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta3";
+const APP_VERSION = "2.1.0-beta4";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1592,6 +1704,7 @@ function App() {
   const [defaultSetlistId, setDefaultSetlistId] = useState(null);
   const [showSetlistSwitch, setShowSetlistSwitch] = useState(false);
   const [showSetlistEdit, setShowSetlistEdit] = useState(null);
+  const [setlistMode, setSetlistMode] = useState(loadSetlistMode);
   const [sectionDefs, setSectionDefs] = useState(null);
   const [views, setViews] = useState(null);
   const [knownTags, setKnownTags] = useState(["Original"]);
@@ -2948,6 +3061,20 @@ function App() {
     return o;
   }, [activeSets, notInShowIds, songsById]);
   const setBreaks = useMemo(() => activeSets.map((s) => s.breakAfterMin || 0), [activeSets]);
+  const wsLayouts = useMemo(() => {
+    const o = {};
+    activeSets.forEach((sec) => {
+      o[sec.name] = spotLayout((sec.songIds || []).filter((id) => songsById[id]), sec.spots);
+    });
+    return o;
+  }, [activeSets, songsById]);
+  const spotTotals = useMemo(() => {
+    const o = {};
+    activeSets.forEach((sec) => {
+      if (sec.spots) o[sec.name] = wsLayouts[sec.name].length;
+    });
+    return o;
+  }, [activeSets, wsLayouts]);
   function persistActiveSetlistSets(nextSets) {
     if (!activeSetlistId) return;
     const sets = normalizeSets(nextSets);
@@ -2969,7 +3096,8 @@ function App() {
     const newSong = { ...BLANK_SONG, id, section: "", title: "New Song", ...opts.original ? { tags: ["Original"] } : {} };
     setSongs((prev) => [...prev, newSong]);
     scheduleSongSave(id, newSong, { isNew: true });
-    if (opts.setName && activeSetlistId) addSongsToShow([id], opts.setName, null);
+    if (opts.spot && activeSetlistId) wsFill(opts.spot.set, opts.spot.index, id, "New Song");
+    else if (opts.setName && activeSetlistId) addSongsToShow([id], opts.setName, null);
     setOpenId(id);
   }
   function deleteSong(id) {
@@ -3072,7 +3200,7 @@ function App() {
     if (!sec) return 0;
     return (sec.songIds || []).filter((x) => isLiveSong(x) && !(excludeIds && excludeIds.has(x))).length;
   }
-  function placeSongs(setlistId, items, which) {
+  function placeSongs(setlistId, items, which, spotsBySet) {
     const sl = setlistsRef.current.find((x) => x.id === setlistId);
     if (!sl) return;
     const ids = new Set(items.map((it) => it.songId));
@@ -3094,6 +3222,14 @@ function App() {
       arr.splice(at, 0, it.songId);
       sets[k] = { ...sets[k], songIds: arr };
     });
+    if (spotsBySet) {
+      Object.keys(spotsBySet).forEach((name) => {
+        const k = sets.findIndex((sec) => sec.name === name);
+        if (k === -1) return;
+        const { spots, ...rest } = sets[k];
+        sets[k] = spotsBySet[name] ? { ...rest, spots: spotsBySet[name] } : rest;
+      });
+    }
     const next = normalizeSets(sets);
     setlistsRef.current = setlistsRef.current.map((x) => x.id === setlistId ? { ...x, sets: next } : x);
     setSetlists((prev) => prev.map((x) => x.id === setlistId ? { ...x, sets: next } : x));
@@ -3106,7 +3242,7 @@ function App() {
     setRedoLen(0);
   }
   function applyStructural(entry, which) {
-    if (entry.kind === "setlist") placeSongs(entry.setlistId, entry.items, which);
+    if (entry.kind === "setlist") placeSongs(entry.setlistId, entry.items, which, entry.spots ? entry.spots[which] : null);
     else if (entry.kind === "originals") saveOriginalsOrder(entry[which]);
   }
   function commitStructural(entry, toastMsg) {
@@ -3189,6 +3325,85 @@ function App() {
     if (!items.length) return;
     commitStructural({ kind: "setlist", setlistId: sl.id, items }, toastMsg === void 0 ? "Added " + songTitleOf(items[0].songId) + " to " + target : toastMsg);
   }
+  function layoutsOf(setlist) {
+    const out = {};
+    normalizeSets(setlist ? setlist.sets : null).forEach((sec) => {
+      out[sec.name] = spotLayout((sec.songIds || []).filter(isLiveSong), sec.spots);
+    });
+    return out;
+  }
+  function wsCommit(nextLayouts, msg) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const sets = normalizeSets(sl.sets);
+    const cur = layoutsOf(sl);
+    const touched = Object.keys(nextLayouts).filter((name) => cur[name] && !sameList(cur[name], nextLayouts[name]));
+    if (!touched.length) return;
+    const afterPos = {};
+    touched.forEach((name) => {
+      let n = 0;
+      nextLayouts[name].forEach((id) => {
+        if (id) afterPos[id] = { set: name, index: n++ };
+      });
+    });
+    const ids = /* @__PURE__ */ new Set();
+    touched.forEach((name) => {
+      cur[name].concat(nextLayouts[name]).forEach((id) => {
+        if (id) ids.add(id);
+      });
+    });
+    const items = [];
+    ids.forEach((id) => {
+      const before = livePos(sl, id);
+      const after = afterPos[id] || null;
+      if (before && after && before.set === after.set && before.index === after.index) return;
+      if (!before && !after) return;
+      items.push({ songId: id, before, after });
+    });
+    const spots = { before: {}, after: {} };
+    touched.forEach((name) => {
+      const sec = sets.find((x) => x.name === name);
+      spots.before[name] = sec && sec.spots || null;
+      spots.after[name] = spotsOfLayout(nextLayouts[name]);
+    });
+    commitStructural({ kind: "setlist", setlistId: sl.id, items, spots }, msg);
+  }
+  const spotLabel = (set, index) => set + " \xB7 " + (index + 1);
+  function wsFill(set, index, songId, title, quiet) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const was = livePos(sl, songId);
+    const msg = (was ? "Moved " : "Added ") + (title || songTitleOf(songId)) + " to " + spotLabel(set, index);
+    wsCommit(spotFill(layoutsOf(sl), set, index, songId), quiet ? null : msg);
+  }
+  function wsClear(set, index) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const L = layoutsOf(sl);
+    const id = L[set] && L[set][index];
+    if (!id) return;
+    wsCommit(spotClear(L, set, index), "Cleared " + songTitleOf(id) + " from " + spotLabel(set, index));
+  }
+  function wsMove(from, to) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const L = layoutsOf(sl);
+    const id = L[from.set] && L[from.set][from.index];
+    if (!id) return;
+    const next = spotMove(L, from, to);
+    const at = next[to.set] ? next[to.set].indexOf(id) : -1;
+    wsCommit(next, "Moved " + songTitleOf(id) + " to " + spotLabel(to.set, at === -1 ? to.index : at));
+  }
+  function wsResize(set, n) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return false;
+    const L = layoutsOf(sl);
+    if (!L[set]) return false;
+    const next = spotResize(L[set], n);
+    if (next.length === L[set].length) return false;
+    wsCommit({ [set]: next }, set + ": " + next.length + " spots");
+    return true;
+  }
   function saveOriginalsOrder(order) {
     setOriginalsOrder(order);
     supabaseCall("saveOriginalsOrder", () => saveOriginalsOrderToSupabase(order));
@@ -3211,7 +3426,7 @@ function App() {
     const out = [];
     for (let i = 0; i < n; i++) {
       const existing = src[i] || { songIds: [] };
-      out.push({ name: "Set " + (i + 1), songIds: (existing.songIds || []).slice(), breakAfterMin: 0 });
+      out.push({ name: "Set " + (i + 1), songIds: (existing.songIds || []).slice(), breakAfterMin: 0, ...existing.spots ? { spots: existing.spots } : {} });
     }
     if (src.length > n) {
       const spill = [];
@@ -3236,7 +3451,7 @@ function App() {
   function createSetlist({ venue, date, notes, copyFrom, setCount, breakMin }) {
     const id = uid();
     const base = copyFrom && activeSetlist ? activeSetlist.sets : null;
-    const seedSets = base ? base.map((sec) => ({ name: sec.name, songIds: (sec.songIds || []).slice() })) : [{ name: "Set 1", songIds: [] }, { name: "Set 2", songIds: [] }];
+    const seedSets = base ? base.map((sec) => ({ name: sec.name, songIds: (sec.songIds || []).slice(), ...sec.spots ? { spots: sec.spots } : {} })) : [{ name: "Set 1", songIds: [] }, { name: "Set 2", songIds: [] }];
     const sets = normalizeSets(applySetShape(seedSets, setCount || seedSets.length, breakMin || 0));
     const next = { id, name: venue || "New Show", venue: venue || "", date: date || "", notes: notes || "", sets };
     setSetlists((prev) => [...prev, next]);
@@ -3375,6 +3590,20 @@ function App() {
   const currentViewName = views[activeViewId] ? views[activeViewId].name : null;
   const currentPersonField = todoFieldForViewName(currentViewName);
   const openTodoCount = currentPersonField ? songs.reduce((sum, s) => sum + (s[currentPersonField] || []).filter((it) => !it.done).length, 0) : 0;
+  const setlistBar = /* @__PURE__ */ React.createElement(
+    SetlistBar,
+    {
+      setlist: activeSetlist,
+      onSwitch: () => setShowSetlistSwitch(true),
+      onEdit: () => setShowSetlistEdit("edit"),
+      mode: setlistMode,
+      onToggleMode: () => {
+        const next = setlistMode === "grid" ? "list" : "grid";
+        setSetlistMode(next);
+        saveSetlistMode(next);
+      }
+    }
+  );
   return /* @__PURE__ */ React.createElement(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ React.createElement("div", { style: styles.root }, /* @__PURE__ */ React.createElement(FontLoad, null), /* @__PURE__ */ React.createElement("style", null, spinCss + gestureCss), /* @__PURE__ */ React.createElement(
     TopBar,
     {
@@ -3510,6 +3739,24 @@ function App() {
       viewId: activeViewId,
       onOpen: setOpenId
     }
+  ) : activeTab === "Setlist" && setlistMode === "grid" ? /* @__PURE__ */ React.createElement(
+    WholeShowGrid,
+    {
+      setNames: slSectionOrder,
+      layouts: wsLayouts,
+      songsById,
+      songs: (songs || []).slice().sort((a, b) => (a.title || "").localeCompare(b.title || "", void 0, { sensitivity: "base" })),
+      viewId: activeViewId,
+      topContent: setlistBar,
+      hasSetlist: !!activeSetlist,
+      onOpen: setOpenId,
+      onPick: (set, index, id) => wsFill(set, index, id, null, true),
+      onCreate: (set, index) => addSong({ spot: { set, index } }),
+      onClear: wsClear,
+      onMove: wsMove,
+      onResize: wsResize,
+      onNotice: showToast
+    }
   ) : activeTab === "Setlist" ? /* @__PURE__ */ React.createElement(
     SetlistView,
     {
@@ -3517,15 +3764,9 @@ function App() {
       sectionOrder: slSectionOrder,
       songOrder: slSongOrder,
       setBreaks,
+      spotTotals,
       viewId: activeViewId,
-      topContent: /* @__PURE__ */ React.createElement(
-        SetlistBar,
-        {
-          setlist: activeSetlist,
-          onSwitch: () => setShowSetlistSwitch(true),
-          onEdit: () => setShowSetlistEdit("edit")
-        }
-      ),
+      topContent: setlistBar,
       onOpen: setOpenId,
       onHold: setSongMenuFor,
       onDropSongs: dropSongsInShow,
@@ -3958,10 +4199,21 @@ function formatSetlistDate(iso) {
   const yy = String(d.getFullYear()).slice(-2);
   return dow + " " + (d.getMonth() + 1) + "/" + d.getDate() + "/" + yy;
 }
-function SetlistBar({ setlist, onSwitch, onEdit }) {
+function SetlistBar({ setlist, onSwitch, onEdit, mode, onToggleMode }) {
   const name = setlist ? setlist.venue || setlist.name || "Untitled show" : "No show selected";
   const dateStr = setlist ? formatSetlistDate(setlist.date) : "";
-  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), /* @__PURE__ */ React.createElement("button", { style: styles.slBarInfoBtn, onClick: onEdit, disabled: !setlist, "aria-label": "Edit show details" }, /* @__PURE__ */ React.createElement(Icon, { name: "pencil", size: 17, color: "var(--dim)" }))));
+  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), onToggleMode && /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      style: { ...styles.slBarInfoBtn, ...mode === "grid" ? styles.slBarToggleOn : null },
+      onClick: onToggleMode,
+      disabled: !setlist,
+      "aria-label": mode === "grid" ? "Show as a list" : "Show the whole show",
+      "aria-pressed": mode === "grid",
+      "data-mode-toggle": ""
+    },
+    /* @__PURE__ */ React.createElement(Icon, { name: "columns", size: 18, color: mode === "grid" ? "var(--gold)" : "var(--dim)" })
+  ), /* @__PURE__ */ React.createElement("button", { style: styles.slBarInfoBtn, onClick: onEdit, disabled: !setlist, "aria-label": "Edit show details" }, /* @__PURE__ */ React.createElement(Icon, { name: "pencil", size: 17, color: "var(--dim)" }))));
 }
 function ShowStats({ counts, sectionOrder, setBreaks }) {
   const setNames = (sectionOrder || []).filter((n) => n !== "Not In Show");
@@ -4585,7 +4837,7 @@ function SongRow({ song, viewId, num, setName, canRemove, onOpen, onHold }) {
     )
   );
 }
-function SetlistView({ songs, sectionOrder, songOrder, setBreaks, viewId, topContent, onOpen, onHold, onDropSongs, onMoveSet, onSwipeRemove, onToggleMark, onOpenAdd, hasSetlist, onRefresh, refreshing }) {
+function SetlistView({ songs, sectionOrder, songOrder, setBreaks, spotTotals, viewId, topContent, onOpen, onHold, onDropSongs, onMoveSet, onSwipeRemove, onToggleMark, onOpenAdd, hasSetlist, onRefresh, refreshing }) {
   const songsById = useMemo(() => Object.fromEntries(songs.map((s) => [s.id, s])), [songs]);
   const [localSongOrder, setLocalSongOrder] = useState(songOrder);
   const localSongOrderRef = useRef(songOrder);
@@ -4643,7 +4895,11 @@ function SetlistView({ songs, sectionOrder, songOrder, setBreaks, viewId, topCon
     }
   });
   const brk = (i) => setBreaks && setBreaks[i] || 0;
-  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement(PullIndicator, { pull, refreshing }), /* @__PURE__ */ React.createElement("div", { ref: scrollRef, style: styles.list, "data-list": "setlist" }, topContent, hasSetlist !== false && sectionOrder.map((sec, secIndex) => /* @__PURE__ */ React.createElement(React.Fragment, { key: sec }, /* @__PURE__ */ React.createElement("div", { "data-dnd": "header", "data-set": sec, className: "sl-head", style: styles.sectionDivider }, /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, sec), /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, (localSongOrder[sec] || []).length)), (localSongOrder[sec] || []).map((id, songIdx) => {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement(PullIndicator, { pull, refreshing }), /* @__PURE__ */ React.createElement("div", { ref: scrollRef, style: styles.list, "data-list": "setlist" }, topContent, hasSetlist !== false && sectionOrder.map((sec, secIndex) => /* @__PURE__ */ React.createElement(React.Fragment, { key: sec }, /* @__PURE__ */ React.createElement("div", { "data-dnd": "header", "data-set": sec, className: "sl-head", style: styles.sectionDivider }, /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, sec), /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, (() => {
+    const n = (localSongOrder[sec] || []).length;
+    const total = spotTotals && spotTotals[sec];
+    return total && total > n ? n + " of " + total : n;
+  })())), (localSongOrder[sec] || []).map((id, songIdx) => {
     const s = songsById[id];
     if (!s) return null;
     return /* @__PURE__ */ React.createElement(
@@ -4737,6 +4993,414 @@ function AddSongsSheet({ setName, songs, viewId, onAdd, onCreate, onClose }) {
       done ? "\u2713 Added" : "Add"
     ));
   }), list.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sheetEmpty }, "Every song is already in this show.")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetDone, onClick: onClose }, added.length ? "Done \xB7 " + added.length + " added" : "Done")));
+}
+const WS_HOLD_MS = 450;
+function wsSwallowNextClick() {
+  const stop = (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    done();
+  };
+  const done = () => {
+    document.removeEventListener("click", stop, true);
+    clearTimeout(timer);
+  };
+  const timer = setTimeout(done, 500);
+  document.addEventListener("click", stop, true);
+}
+function wsFit(n, bodyH) {
+  const U = UI_SCALE;
+  const gap = (n > 16 ? 2 : 3) * U;
+  const rowH = n ? Math.max(14 * U, (bodyH - (n - 1) * gap) / n) : 40 * U;
+  let lc = 2;
+  let fs = Math.min(18 * U, (rowH - 4 * U) / 2.16);
+  if (fs >= 18 * U) lc = Math.max(2, Math.min(3, Math.floor((rowH - 4 * U) / (18 * U * 1.08))));
+  if (fs < 12.5 * U) {
+    lc = 1;
+    fs = Math.max(9.5 * U, Math.min(16 * U, (rowH - 4 * U) / 1.15));
+  }
+  return { gap, rowH, fs, lc };
+}
+function wsNextEmpty(layouts, setNames, from) {
+  const L = layouts[from.set] || [];
+  for (let i = from.index + 1; i < L.length; i++) if (!L[i]) return { set: from.set, index: i };
+  const k = setNames.indexOf(from.set);
+  for (let j = k + 1; j < setNames.length; j++) {
+    const M = layouts[setNames[j]] || [];
+    for (let i = 0; i < M.length; i++) if (!M[i]) return { set: setNames[j], index: i };
+  }
+  for (let i = 0; i < from.index && i < L.length; i++) if (!L[i]) return { set: from.set, index: i };
+  return null;
+}
+function WsCount({ value, onSet }) {
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    if (draft == null) return;
+    const n = parseInt(draft, 10);
+    setDraft(null);
+    if (Number.isFinite(n) && n !== value) onSet(n);
+  };
+  return /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: styles.wsStep, onClick: () => onSet(value - 1), "aria-label": "One less spot" }, "\u2212"), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      type: "text",
+      inputMode: "numeric",
+      "aria-label": "Number of spots",
+      value: draft != null ? draft : String(value),
+      onFocus: (e) => {
+        setDraft(String(value));
+        try {
+          e.target.select();
+        } catch (_) {
+        }
+      },
+      onChange: (e) => setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 2)),
+      onBlur: commit,
+      onKeyDown: (e) => {
+        if (e.key === "Enter") e.target.blur();
+      },
+      style: styles.wsCountInput
+    }
+  ), /* @__PURE__ */ React.createElement("button", { style: styles.wsStep, onClick: () => onSet(value + 1), "aria-label": "One more spot" }, "+"));
+}
+function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onMove, onResize, onNotice }) {
+  const U = UI_SCALE;
+  const HEAD = 30 * U;
+  const GAP = 6 * U;
+  const SWIPE_OPEN = 72 * U;
+  const gridRef = useRef(null);
+  const ghostRef = useRef(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [page, setPage] = useState(0);
+  const [openKey, setOpenKey] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [dropKey, setDropKey] = useState(null);
+  const [sheetFor, setSheetFor] = useState(null);
+  const pages = Math.max(1, Math.ceil(setNames.length / 2));
+  const colW = box.w ? setNames.length === 1 ? box.w : (box.w - GAP) / 2 : 0;
+  const live = useRef({});
+  live.current = { page, pages, openKey, colW };
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return void 0;
+    const measure = () => setBox((b) => b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (ro) ro.observe(el);
+    return () => {
+      if (ro) ro.disconnect();
+    };
+  }, [hasSetlist]);
+  useEffect(() => {
+    if (page > pages - 1) setPage(pages - 1);
+  }, [pages, page]);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el || !colW) return;
+    const left = Math.min(page * 2 * (colW + GAP), el.scrollWidth - el.clientWidth);
+    if (el.scrollTo) el.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+    else el.scrollLeft = left;
+  }, [page, colW, setNames.length]);
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    el.querySelectorAll("[data-ws-one]").forEach((t) => {
+      const base = parseFloat(t.getAttribute("data-ws-one"));
+      let f = base;
+      t.style.fontSize = f + "px";
+      while (t.scrollWidth > t.clientWidth + 0.5 && f > 11.5 * U) {
+        f -= 0.5 * U;
+        t.style.fontSize = f + "px";
+      }
+    });
+  });
+  const g = useRef(null);
+  function spotInfo(node) {
+    const el = node && node.closest ? node.closest("[data-spot]") : null;
+    if (!el || !gridRef.current || !gridRef.current.contains(el)) return null;
+    return { el, set: el.getAttribute("data-set"), index: Number(el.getAttribute("data-index")), id: el.getAttribute("data-id") || null };
+  }
+  function rowOf(info) {
+    return info && info.el.querySelector("[data-ws-row]");
+  }
+  function endGesture() {
+    const st = g.current;
+    if (!st) return;
+    clearTimeout(st.timer);
+    const row = rowOf(st.info);
+    if (row) {
+      row.style.transition = "";
+      row.style.transform = "";
+    }
+    g.current = null;
+  }
+  function onPointerDown(e) {
+    if (e.button > 0 || g.current) return;
+    if (e.target.closest && e.target.closest("button, input")) return;
+    const info = spotInfo(e.target);
+    const st = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, info, mode: null, timer: 0 };
+    g.current = st;
+    try {
+      gridRef.current.setPointerCapture(e.pointerId);
+    } catch (_) {
+    }
+    if (info && info.id) {
+      st.timer = setTimeout(() => {
+        if (g.current !== st || st.mode) return;
+        st.mode = "drag";
+        const r = info.el.getBoundingClientRect();
+        st.offX = st.x - r.left;
+        st.offY = st.y - r.top;
+        st.w = r.width;
+        st.h = r.height;
+        st.lastPage = 0;
+        setOpenKey(null);
+        flushNow(() => setDrag({ set: info.set, index: info.index, id: info.id }));
+        moveGhost(st);
+      }, WS_HOLD_MS);
+    }
+  }
+  function moveGhost(st) {
+    const gh = ghostRef.current;
+    const wrap = gh && gh.offsetParent;
+    if (!gh || !wrap) return;
+    const wr = wrap.getBoundingClientRect();
+    gh.style.width = st.w + "px";
+    gh.style.height = st.h + "px";
+    gh.style.transform = "translate(" + (st.x - st.offX - wr.left) + "px," + (st.y - st.offY - wr.top) + "px) scale(1.04)";
+  }
+  function onPointerMove(e) {
+    const st = g.current;
+    if (!st || e.pointerId !== st.pid) return;
+    st.x = e.clientX;
+    st.y = e.clientY;
+    const dx = st.x - st.x0, dy = st.y - st.y0;
+    if (st.mode === "drag") {
+      moveGhost(st);
+      const under = document.elementFromPoint(st.x, st.y);
+      const t = spotInfo(under);
+      const key = t ? t.set + "|" + t.index : null;
+      st.drop = t ? { set: t.set, index: t.index } : null;
+      setDropKey((k) => k === key ? k : key);
+      const gr = gridRef.current.getBoundingClientRect();
+      const now = Date.now();
+      const { page: p, pages: n } = live.current;
+      if (now - st.lastPage > 700) {
+        if (st.x < gr.left + 18 * U && p > 0) {
+          st.lastPage = now;
+          setPage(p - 1);
+        } else if (st.x > gr.right - 18 * U && p < n - 1) {
+          st.lastPage = now;
+          setPage(p + 1);
+        }
+      }
+      return;
+    }
+    if (st.mode === "swipe") {
+      const row = rowOf(st.info);
+      const startOpen = st.startOpen ? -SWIPE_OPEN : 0;
+      const off = Math.max(-SWIPE_OPEN * 1.3, Math.min(0, startOpen + dx));
+      st.off = off;
+      if (row) {
+        row.style.transition = "none";
+        row.style.transform = "translateX(" + off + "px)";
+      }
+      return;
+    }
+    if (st.mode) return;
+    if (Math.hypot(dx, dy) < 8 * U) return;
+    clearTimeout(st.timer);
+    if (Math.abs(dx) > Math.abs(dy)) {
+      const key = st.info ? st.info.set + "|" + st.info.index : null;
+      const isOpen = key && live.current.openKey === key;
+      if (st.info && st.info.id && (dx < 0 || isOpen)) {
+        st.mode = "swipe";
+        st.startOpen = isOpen;
+        if (live.current.openKey && !isOpen) setOpenKey(null);
+      } else st.mode = "page";
+    } else st.mode = "scroll";
+  }
+  function onPointerUp(e) {
+    const st = g.current;
+    if (!st || e.pointerId !== st.pid) return;
+    const dx = st.x - st.x0;
+    const info = st.info;
+    if (st.mode === "drag") {
+      const from = { set: info.set, index: info.index };
+      const to = st.drop;
+      flushNow(() => {
+        setDrag(null);
+        setDropKey(null);
+      });
+      endGesture();
+      if (to && !(to.set === from.set && to.index === from.index)) onMove(from, to);
+      return;
+    }
+    if (st.mode === "swipe") {
+      const key = info.set + "|" + info.index;
+      const open = (st.off || 0) < -SWIPE_OPEN / 2;
+      endGesture();
+      setOpenKey(open ? key : null);
+      return;
+    }
+    if (st.mode === "page") {
+      endGesture();
+      const { page: p, pages: n } = live.current;
+      if (dx < -40 * U && p < n - 1) setPage(p + 1);
+      else if (dx > 40 * U && p > 0) setPage(p - 1);
+      return;
+    }
+    const wasMode = st.mode;
+    endGesture();
+    if (wasMode) return;
+    wsSwallowNextClick();
+    if (live.current.openKey) {
+      setOpenKey(null);
+      return;
+    }
+    if (!info) return;
+    if (info.id) {
+      onOpen(info.id);
+      return;
+    }
+    flushNow(() => setSheetFor({ set: info.set, index: info.index }));
+    const input = document.querySelector("[data-ws-search]");
+    if (input) {
+      try {
+        input.focus();
+      } catch (_) {
+      }
+    }
+  }
+  function onPointerCancel() {
+    if (g.current && g.current.mode === "drag") {
+      setDrag(null);
+      setDropKey(null);
+    }
+    endGesture();
+  }
+  const dragSong = drag && songsById[drag.id];
+  const nextName = page < pages - 1 ? setNames[Math.min(setNames.length - 1, (page + 1) * 2)] : null;
+  const prevName = page > 0 ? setNames[(page - 1) * 2] : null;
+  return /* @__PURE__ */ React.createElement("div", { style: styles.wsWrap, "data-whole-show": "" }, topContent, hasSetlist !== false && /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      ref: gridRef,
+      style: styles.wsGrid,
+      "data-ws-grid": "",
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel
+    },
+    setNames.map((name) => {
+      const L = layouts[name] || [];
+      const filled = L.filter(Boolean).length;
+      const fit = wsFit(L.length, box.h - HEAD);
+      return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled, " ", filled === 1 ? "song" : "songs"), /* @__PURE__ */ React.createElement(
+        WsCount,
+        {
+          value: L.length,
+          onSet: (n) => {
+            if (!onResize(name, n) && n < L.length) onNotice("Only empty spots can be removed");
+          }
+        }
+      )), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsEmptyHint }, "Set the number of spots with \u2212 / + or type it in."), L.map((id, i) => {
+        const key = name + "|" + i;
+        const s = id ? songsById[id] : null;
+        const open = openKey === key;
+        const isDrop = dropKey === key && drag && !(drag.set === name && drag.index === i);
+        const lifted = drag && drag.set === name && drag.index === i;
+        return /* @__PURE__ */ React.createElement("div", { key, "data-spot": "", "data-set": name, "data-index": i, "data-id": id || "", style: { ...styles.wsSpotWrap, height: fit.rowH } }, s && /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            "data-ws-clear": "",
+            style: { ...styles.wsClearBtn, width: SWIPE_OPEN, pointerEvents: open ? "auto" : "none", opacity: open ? 1 : 0 },
+            onClick: () => {
+              setOpenKey(null);
+              onClear(name, i);
+            }
+          },
+          "Clear"
+        ), /* @__PURE__ */ React.createElement(
+          "div",
+          {
+            "data-ws-row": "",
+            style: {
+              ...s ? styles.wsSpot : styles.wsSpotEmpty,
+              ...open ? { transform: "translateX(" + -SWIPE_OPEN + "px)" } : null,
+              ...isDrop ? styles.wsSpotDrop : null,
+              ...lifted ? { opacity: 0.3 } : null
+            }
+          },
+          /* @__PURE__ */ React.createElement("span", { style: styles.wsNum }, i + 1),
+          s ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(
+            "span",
+            {
+              "data-ws-one": fit.lc === 1 ? fit.fs : void 0,
+              style: fit.lc === 1 ? { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } : { ...styles.wsTitle, fontSize: fit.fs, WebkitLineClamp: fit.lc }
+            },
+            s.title || "Untitled"
+          )) : /* @__PURE__ */ React.createElement("span", { style: styles.wsLine })
+        ));
+      })));
+    })
+  ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, display: dragSong ? "flex" : "none" } }, dragSong && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled"))), sheetFor && /* @__PURE__ */ React.createElement(
+    WholeShowSearchSheet,
+    {
+      target: sheetFor,
+      layouts,
+      setNames,
+      songs,
+      viewId,
+      onPick: (id, t) => onPick(t.set, t.index, id),
+      onTarget: setSheetFor,
+      onCreate: (t) => {
+        setSheetFor(null);
+        onCreate(t.set, t.index);
+      },
+      onClose: () => setSheetFor(null)
+    }
+  ));
+}
+function WholeShowSearchSheet({ target, layouts, setNames, songs, viewId, onPick, onTarget, onCreate, onClose }) {
+  const [q, setQ] = useState("");
+  const where = {};
+  setNames.forEach((n) => (layouts[n] || []).forEach((id, i) => {
+    if (id) where[id] = n + " \xB7 " + (i + 1);
+  }));
+  const L = layouts[target.set] || [];
+  const empty = L.filter((x) => !x).length;
+  const ql = q.trim().toLowerCase();
+  const match = (s) => !ql || (s.title || "").toLowerCase().includes(ql) || (s.features || "").toLowerCase().includes(ql);
+  const fresh = songs.filter((s) => !where[s.id] && match(s));
+  const used = songs.filter((s) => where[s.id] && match(s));
+  function pick(id) {
+    const next = spotFill(layouts, target.set, target.index, id);
+    onPick(id, target);
+    setQ("");
+    const nt = wsNextEmpty(next, setNames, target);
+    if (nt) onTarget(nt);
+    else onClose();
+  }
+  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose, "data-ws-sheet": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...styles.sheetTall }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetHead, display: "flex", alignItems: "baseline", gap: 10 * UI_SCALE } }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, target.set, " \xB7 Spot ", target.index + 1), /* @__PURE__ */ React.createElement("span", { style: styles.wsSheetSub }, empty, " empty in ", target.set)), /* @__PURE__ */ React.createElement("div", { style: styles.wsSearchBox }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)" }), /* @__PURE__ */ React.createElement(
+    "input",
+    {
+      "data-ws-search": "",
+      "data-native-undo": "",
+      type: "text",
+      value: q,
+      onChange: (e) => setQ(e.target.value),
+      onKeyDown: (e) => {
+        if (e.key === "Enter" && fresh.length) pick(fresh[0].id);
+      },
+      placeholder: "Search",
+      autoComplete: "off",
+      autoCorrect: "off",
+      spellCheck: false,
+      style: styles.wsSearchInput
+    }
+  )), /* @__PURE__ */ React.createElement("div", { style: styles.sheetScroll }, /* @__PURE__ */ React.createElement("button", { style: styles.sheetCreateRow, onClick: () => onCreate(target) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), fresh.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, style: styles.wsPickRow, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }))), used.length > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsGroupLabel }, "Already in this show"), used.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, style: { ...styles.wsPickRow, opacity: 0.42 }, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ React.createElement("span", { style: styles.wsWhere }, where[s.id]))), fresh.length === 0 && used.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sheetEmpty }, "No songs match \u201C", q.trim(), "\u201D.")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetDone, onClick: onClose }, "Done")));
 }
 function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, onColor, onToggleMark, onMoveTo, onRemove, onAddToShow, onClose }) {
   const cur = songDotValue(song, viewId);
@@ -7436,6 +8100,37 @@ const rawStyles = {
   sheetCreateRow: { display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 44.5, padding: "0 8px", background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, letterSpacing: "0.05em", textTransform: "uppercase", cursor: "pointer" },
   sheetSongRow: { display: "flex", alignItems: "center", gap: 12, padding: "6px 8px", minHeight: 44.5, boxShadow: "inset 0 1px 0 var(--line)" },
   addedBtn: { color: "var(--ready)", border: "1px solid rgba(79,174,122,0.45)" },
+  // 2.1.0-beta4: Whole Show grid (Setlist tab, second view)
+  wsWrap: { flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column", padding: "0 10px 22px" },
+  wsGrid: { flex: 1, minHeight: 0, display: "flex", gap: 6, overflow: "hidden", touchAction: "none", WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" },
+  wsCol: { flexShrink: 0, flexGrow: 0, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
+  wsHead: { display: "flex", alignItems: "center", gap: 6, padding: "0 1px 4px 3px", flexShrink: 0 },
+  wsHeadLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--gold)", whiteSpace: "nowrap" },
+  wsHeadCount: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  wsCount: { display: "flex", alignItems: "center", gap: 3, flexShrink: 0 },
+  wsStep: { width: 24, height: 26, borderRadius: 7, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 15, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, cursor: "pointer", touchAction: "manipulation" },
+  wsCountInput: { width: 36, height: 26, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 7, color: "var(--text)", fontFamily: "var(--mono)", fontSize: 16, textAlign: "center", padding: 0 },
+  wsBody: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  wsSpotWrap: { position: "relative", flexShrink: 0, borderRadius: 7, overflow: "hidden" },
+  wsSpot: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 7, padding: "0 5px 0 3px", transition: "transform .18s ease", cursor: "pointer" },
+  wsSpotEmpty: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "transparent", border: "1px dashed var(--line)", borderRadius: 7, padding: "0 5px 0 3px", cursor: "pointer" },
+  wsSpotDrop: { borderColor: "var(--gold)", borderStyle: "solid", background: "rgba(227,168,59,0.10)", boxShadow: "inset 0 2px 0 var(--gold)" },
+  wsNum: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", minWidth: 15, textAlign: "right", flexShrink: 0 },
+  wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
+  wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
+  wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
+  wsLine: { flex: 1, height: 1, background: "var(--line)", margin: "0 4px 0 2px" },
+  wsClearBtn: { position: "absolute", top: 0, right: 0, bottom: 0, background: "rgb(196, 69, 58)", color: "var(--text)", border: "none", borderRadius: 7, fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
+  wsGhost: { position: "absolute", left: 0, top: 0, zIndex: 20, pointerEvents: "none", alignItems: "center", gap: 5, padding: "0 6px", background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 7, boxShadow: "0 10px 28px rgba(0,0,0,0.6)" },
+  wsEdgeTab: { position: "absolute", top: "55%", zIndex: 6, background: "var(--gold)", color: "var(--bg)", border: "none", fontFamily: "var(--display)", fontWeight: 600, fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", padding: "10px 7px", writingMode: "vertical-rl", boxShadow: "0 4px 14px rgba(0,0,0,0.5)", cursor: "pointer" },
+  wsEmptyHint: { border: "1px dashed var(--line)", borderRadius: 7, padding: "14px 10px", color: "var(--dim)", fontSize: 12.5, lineHeight: 1.4, textAlign: "center" },
+  wsSheetSub: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)" },
+  wsSearchBox: { display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 10px 0 12px", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, margin: "0 4px 6px", flexShrink: 0 },
+  wsSearchInput: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontSize: 16, padding: "1px 2px" },
+  wsPickRow: { display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "6px 8px", minHeight: 44.5, background: "none", border: "none", boxShadow: "inset 0 1px 0 var(--line)", color: "var(--text)", textAlign: "left", cursor: "pointer" },
+  wsGroupLabel: { fontFamily: "var(--mono)", fontSize: 9.5, color: "var(--dim)", letterSpacing: "0.09em", textTransform: "uppercase", padding: "14px 8px 6px" },
+  wsWhere: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)", flexShrink: 0, whiteSpace: "nowrap", marginLeft: "auto", paddingLeft: 8 },
+  slBarToggleOn: { background: "rgba(227,168,59,0.14)", borderRadius: 8 },
   sheetEmpty: { color: "var(--dim)", textAlign: "center", padding: "30px 10px", fontSize: 13.5 },
   sheetDone: { marginTop: 10, background: "var(--gold)", color: "var(--bg)", border: "none", borderRadius: 10, padding: "12px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, cursor: "pointer", flexShrink: 0 },
   undoToast: { position: "absolute", left: 16, right: 16, bottom: 24, display: "flex", alignItems: "center", gap: 12, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 80, fontSize: 14.5, overflow: "hidden", animation: "slToastIn .2s ease" },
