@@ -576,7 +576,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta2";
+const APP_VERSION = "2.1.0-beta3";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3961,7 +3961,7 @@ function formatSetlistDate(iso) {
 function SetlistBar({ setlist, onSwitch, onEdit }) {
   const name = setlist ? setlist.venue || setlist.name || "Untitled show" : "No show selected";
   const dateStr = setlist ? formatSetlistDate(setlist.date) : "";
-  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), /* @__PURE__ */ React.createElement("button", { style: styles.slBarInfoBtn, onClick: onEdit, disabled: !setlist, "aria-label": "Show details" }, /* @__PURE__ */ React.createElement(Icon, { name: "info", size: 18, color: "var(--dim)" }))));
+  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), /* @__PURE__ */ React.createElement("button", { style: styles.slBarInfoBtn, onClick: onEdit, disabled: !setlist, "aria-label": "Edit show details" }, /* @__PURE__ */ React.createElement(Icon, { name: "pencil", size: 17, color: "var(--dim)" }))));
 }
 function ShowStats({ counts, sectionOrder, setBreaks }) {
   const setNames = (sectionOrder || []).filter((n) => n !== "Not In Show");
@@ -4089,6 +4089,8 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
 const HOLD_MS = 450;
 const TOUCH_SLOP = 8;
 const SWIPE_COMMIT = 0.4;
+const REMOVE_REVEAL_PX = 100;
+const REMOVE_OPEN_PX = 50;
 const PULL_REFRESH_PX = 70;
 const DRAG_EDGE_PX = 70;
 function flushNow(fn) {
@@ -4108,6 +4110,7 @@ function useListGestures(scrollRef, cfgIn) {
     if (!el) return void 0;
     let g = null;
     let raf = 0;
+    let open = null;
     const cfg = () => cfgRef.current || {};
     const unders = (w) => w.querySelectorAll("[data-under]");
     const rowOf = (w) => w.querySelector("[data-row]");
@@ -4137,6 +4140,7 @@ function useListGestures(scrollRef, cfgIn) {
       removeBadge();
       if (g && g.pull) setPull(0);
       g = null;
+      open = null;
     }
     function onStart(e) {
       if (g && g.kind === "song" && (g.mode === "held" || g.mode === "drag")) {
@@ -4156,6 +4160,19 @@ function useListGestures(scrollRef, cfgIn) {
       if (c.disabled) return;
       const t = e.touches[0];
       const target = e.target;
+      if (open) {
+        const hit = target && target.closest ? target.closest("[data-under='r']") : null;
+        const w2 = open;
+        open = null;
+        if (hit && w2.contains(hit) && w2.isConnected) {
+          if (e.cancelable) e.preventDefault();
+          g = { mode: "confirm", w: w2, id: w2.getAttribute("data-id"), tid: t.identifier };
+          return;
+        }
+        if (w2.isConnected) snapBack(w2);
+        g = { mode: "closing", tid: t.identifier };
+        return;
+      }
       if (target && target.closest && target.closest("[data-nogesture]")) return;
       const w = target && target.closest ? target.closest("[data-dnd='song']") : null;
       const hd = !w && c.canDragHeader && target && target.closest ? target.closest("[data-dnd='header']") : null;
@@ -4187,7 +4204,7 @@ function useListGestures(scrollRef, cfgIn) {
       }
     }
     function onMove(e) {
-      if (!g) return;
+      if (!g || g.mode === "closing" || g.mode === "confirm") return;
       const t = findTouch(e.touches, g.tid);
       if (!t) {
         if ((g.mode === "drag" || g.mode === "held") && e.cancelable) e.preventDefault();
@@ -4241,6 +4258,11 @@ function useListGestures(scrollRef, cfgIn) {
         return;
       }
       g = null;
+      if (mode === "closing") return;
+      if (mode === "confirm") {
+        removeRow(cur.w, cur.id);
+        return;
+      }
       const c = cfg();
       if (cur.pull) {
         setPull(0);
@@ -4412,10 +4434,12 @@ function useListGestures(scrollRef, cfgIn) {
       if (dx > 0 && !(c.canSwipeRight && c.canSwipeRight(g.id))) dx = 0;
       if (dx < 0 && !(c.canSwipeLeft && c.canSwipeLeft(g.id))) dx = 0;
       g.dx = dx;
+      const REVEAL = REMOVE_REVEAL_PX * UI_SCALE;
+      const shown = dx < -REVEAL ? -REVEAL + (dx + REVEAL) * 0.3 : dx;
       const row = rowOf(g.w);
-      if (row) row.style.transform = "translateX(" + dx + "px)";
+      if (row) row.style.transform = "translateX(" + shown + "px)";
       const W = g.w.offsetWidth;
-      const past = Math.abs(dx) > W * SWIPE_COMMIT;
+      const past = dx > 0 ? dx > W * SWIPE_COMMIT : -dx > REMOVE_OPEN_PX * UI_SCALE;
       const l = g.w.querySelector("[data-under='l']");
       const r = g.w.querySelector("[data-under='r']");
       if (l) {
@@ -4432,6 +4456,7 @@ function useListGestures(scrollRef, cfgIn) {
       if (!row) return;
       row.style.transition = "transform .2s ease";
       row.style.transform = "";
+      w.removeAttribute("data-remove-open");
       setTimeout(() => {
         row.style.transition = "";
         unders(w).forEach((u) => {
@@ -4443,23 +4468,39 @@ function useListGestures(scrollRef, cfgIn) {
       const c = cfg();
       const W = cur.w.offsetWidth;
       const dx = cur.dx || 0;
-      if (Math.abs(dx) <= W * SWIPE_COMMIT) {
-        snapBack(cur.w);
-        return;
-      }
       if (dx > 0) {
         snapBack(cur.w);
-        if (c.onSwipeRight) c.onSwipeRight(cur.id);
+        if (dx > W * SWIPE_COMMIT && c.onSwipeRight) c.onSwipeRight(cur.id);
+        return;
+      }
+      if (-dx <= REMOVE_OPEN_PX * UI_SCALE) {
+        snapBack(cur.w);
         return;
       }
       const row = rowOf(cur.w);
       if (row) {
         row.style.transition = "transform .18s ease";
-        row.style.transform = "translateX(" + (-W - 20) + "px)";
+        row.style.transform = "translateX(" + -REMOVE_REVEAL_PX * UI_SCALE + "px)";
+      }
+      const r = cur.w.querySelector("[data-under='r']");
+      if (r) {
+        r.style.opacity = 1;
+        r.style.filter = "none";
+      }
+      cur.w.setAttribute("data-remove-open", "");
+      open = cur.w;
+    }
+    function removeRow(w, id) {
+      const c = cfg();
+      w.removeAttribute("data-remove-open");
+      const row = rowOf(w);
+      if (row) {
+        row.style.transition = "transform .18s ease";
+        row.style.transform = "translateX(" + (-w.offsetWidth - 20) + "px)";
       }
       setTimeout(() => {
-        if (c.onSwipeLeft) flushNow(() => c.onSwipeLeft(cur.id));
-        if (cur.w.isConnected) resetWrap(cur.w);
+        if (c.onSwipeLeft) flushNow(() => c.onSwipeLeft(id));
+        if (w.isConnected) resetWrap(w);
       }, 180);
     }
     el.addEventListener("touchstart", onStart, { passive: false });
@@ -4528,7 +4569,7 @@ function SongRow({ song, viewId, num, setName, canRemove, onOpen, onHold }) {
       style: styles.swipeWrap
     },
     /* @__PURE__ */ React.createElement("div", { "data-under": "l", style: styles.swipeUnderL }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 15, color: "var(--bg)" }), marked ? "Unmark" : "Mark"),
-    canRemove && /* @__PURE__ */ React.createElement("div", { "data-under": "r", style: styles.swipeUnderR }, "Remove"),
+    canRemove && /* @__PURE__ */ React.createElement("div", { "data-under": "r", style: styles.swipeUnderR }, /* @__PURE__ */ React.createElement("span", { style: styles.swipeRemoveLabel }, "Remove")),
     /* @__PURE__ */ React.createElement(
       "div",
       {
@@ -7363,7 +7404,8 @@ const rawStyles = {
   utabCount: { fontFamily: "var(--mono)", fontWeight: 500, fontSize: 10.5 },
   swipeWrap: { position: "relative", borderRadius: 12, overflow: "hidden", flexShrink: 0 },
   swipeUnderL: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "flex-start", gap: 6, paddingLeft: 18, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0, borderRadius: 12 },
-  swipeUnderR: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", paddingRight: 18, background: "#c4453a", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0, borderRadius: 12 },
+  swipeRemoveLabel: { width: REMOVE_REVEAL_PX, textAlign: "center" },
+  swipeUnderR: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", paddingRight: 0, background: "#c4453a", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0, borderRadius: 12 },
   songNumMarked: { background: "var(--gold)", color: "var(--bg)", fontWeight: 700, borderRadius: 9, boxShadow: "0 0 0 3px var(--gold)", textAlign: "center" },
   markBadge: { display: "flex", alignItems: "center", justifyContent: "center", minWidth: 22, height: 18, borderRadius: 9, background: "var(--gold)", flexShrink: 0 },
   addSongRow: { display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "1.5px dashed var(--line)", borderRadius: 12, minHeight: 44.5, color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, letterSpacing: "0.05em", textTransform: "uppercase", background: "none", cursor: "pointer", flexShrink: 0, width: "100%" },
