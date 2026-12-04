@@ -143,7 +143,7 @@ function scaleStylesheet(sheet) {
   }
   return scaled;
 }
-const TABS = ["Setlist", "Not In Show", "Originals", "All Songs"];
+const TABS = ["Setlist", "Originals", "All Songs"];
 const DELETED_SONG_KEEP_DAYS = 30;
 const SONG_HOME_SECTIONS = ["Set 1", "Set 2", "Not In Show"];
 const VIEW_IDS = ["view1", "view2", "view3", "view4", "view5"];
@@ -276,14 +276,32 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("polyline", { points: "23 4 23 10 17 10" }), /* @__PURE__ */ React.createElement("path", { d: "M20.49 15a9 9 0 1 1-2.13-9.36L23 10" }));
     case "clipboard":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("path", { d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" }), /* @__PURE__ */ React.createElement("rect", { x: "8", y: "2", width: "8", height: "4", rx: "1", ry: "1" }));
+    case "menu":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "6", x2: "21", y2: "6" }), /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "12", x2: "21", y2: "12" }), /* @__PURE__ */ React.createElement("line", { x1: "3", y1: "18", x2: "21", y2: "18" }));
+    case "info":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "9.5" }), /* @__PURE__ */ React.createElement("line", { x1: "12", y1: "11", x2: "12", y2: "16.5" }), /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "7.6", r: ".6", fill: color }));
+    case "link":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("path", { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }), /* @__PURE__ */ React.createElement("path", { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }));
+    case "zoomIn":
+      return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("circle", { cx: "11", cy: "11", r: "8" }), /* @__PURE__ */ React.createElement("line", { x1: "21", y1: "21", x2: "16.65", y2: "16.65" }), /* @__PURE__ */ React.createElement("line", { x1: "11", y1: "8", x2: "11", y2: "14" }), /* @__PURE__ */ React.createElement("line", { x1: "8", y1: "11", x2: "14", y2: "11" }));
     case "clock":
       return /* @__PURE__ */ React.createElement("svg", { ...common }, /* @__PURE__ */ React.createElement("circle", { cx: "12", cy: "12", r: "10" }), /* @__PURE__ */ React.createElement("polyline", { points: "12 6 12 12 16 14" }));
     default:
       return null;
   }
 }
-function getDotColor(song) {
-  return song.dotColor || "var(--dim)";
+function dotColorKey(viewId) {
+  return "dotColor_" + viewId;
+}
+function songDotValue(song, viewId) {
+  if (viewId) {
+    const v = song[dotColorKey(viewId)];
+    if (v !== void 0) return v;
+  }
+  return song.dotColor || null;
+}
+function getDotColor(song, viewId) {
+  return songDotValue(song, viewId) || "var(--dim)";
 }
 function sectionHasData(def, song) {
   if (def.type === "arrangementTable") {
@@ -558,7 +576,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.0.9";
+const APP_VERSION = "2.1.0-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1608,6 +1626,11 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(null), 2e3);
   }, []);
   const [showCopySheet, setShowCopySheet] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
+  const [showZoomControl, setShowZoomControl] = useState(false);
+  const [songMenuFor, setSongMenuFor] = useState(null);
+  const [addSheetFor, setAddSheetFor] = useState(null);
+  const [undoToast, setUndoToast] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [pendingRestore, setPendingRestore] = useState(null);
   const songUiStateRef = useRef({ collapsed: null, scrollTop: 0 });
@@ -2878,6 +2901,10 @@ function App() {
     redoStackRef.current = redoStackRef.current.concat(entry);
     setUndoLen(undoStackRef.current.length);
     setRedoLen(redoStackRef.current.length);
+    if (entry.kind) {
+      applyStructural(entry, "before");
+      return;
+    }
     isUndoRedoRef.current = true;
     updateSong(entry.songId, Object.fromEntries([[entry.field, entry.oldValue]]));
     isUndoRedoRef.current = false;
@@ -2889,6 +2916,10 @@ function App() {
     undoStackRef.current = undoStackRef.current.concat(entry);
     setUndoLen(undoStackRef.current.length);
     setRedoLen(redoStackRef.current.length);
+    if (entry.kind) {
+      applyStructural(entry, "after");
+      return;
+    }
     isUndoRedoRef.current = true;
     updateSong(entry.songId, Object.fromEntries([[entry.field, entry.newValue]]));
     isUndoRedoRef.current = false;
@@ -2933,15 +2964,13 @@ function App() {
       breakAfterMin: setBreaks[i] || 0
     }));
   }
-  function addSong() {
+  function addSong(opts) {
+    opts = opts || {};
     const id = uid();
-    const newSong = { ...BLANK_SONG, id, section: "", title: "New Song" };
+    const newSong = { ...BLANK_SONG, id, section: "", title: "New Song", ...opts.original ? { tags: ["Original"] } : {} };
     setSongs((prev) => [...prev, newSong]);
     scheduleSongSave(id, newSong, { isNew: true });
-    if (activeTab === "Setlist" && activeSetlistId) {
-      const first = slSectionOrder[0];
-      persistActiveSetlistSets(setsFromMap({ ...slSongOrder, [first]: [...slSongOrder[first] || [], id] }, slSectionOrder));
-    }
+    if (opts.setName && activeSetlistId) addSongsToShow([id], opts.setName, null);
     setOpenId(id);
   }
   function deleteSong(id) {
@@ -3036,6 +3065,132 @@ function App() {
       next[targetSetName] = [...next[targetSetName] || [], songId];
     }
     persistActiveSetlistSets(setsFromMap(next, slSectionOrder));
+  }
+  const setlistsRef = useRef(setlists);
+  setlistsRef.current = setlists;
+  function isLiveSong(id) {
+    const s = (songsRef.current || []).find((x) => x.id === id);
+    return !!s && !s.deletedAt;
+  }
+  function livePos(setlist, songId) {
+    const sets = normalizeSets(setlist ? setlist.sets : null);
+    for (const sec of sets) {
+      const live = (sec.songIds || []).filter(isLiveSong);
+      const i = live.indexOf(songId);
+      if (i !== -1) return { set: sec.name, index: i };
+    }
+    return null;
+  }
+  function liveCount(setlist, setName, excludeIds) {
+    const sec = normalizeSets(setlist ? setlist.sets : null).find((x) => x.name === setName);
+    if (!sec) return 0;
+    return (sec.songIds || []).filter((x) => isLiveSong(x) && !(excludeIds && excludeIds.has(x))).length;
+  }
+  function placeSongs(setlistId, items, which) {
+    const sl = setlistsRef.current.find((x) => x.id === setlistId);
+    if (!sl) return;
+    const ids = new Set(items.map((it) => it.songId));
+    const sets = normalizeSets(sl.sets).map((sec) => ({ ...sec, songIds: (sec.songIds || []).filter((x) => !ids.has(x)) }));
+    items.filter((it) => it[which]).slice().sort((a, b) => a[which].index - b[which].index).forEach((it) => {
+      const pos = it[which];
+      let k = sets.findIndex((sec) => sec.name === pos.set);
+      if (k === -1) k = sets.length - 1;
+      const arr = sets[k].songIds.slice();
+      let at = arr.length;
+      let live = 0;
+      for (let i = 0; i < arr.length; i++) {
+        if (live === pos.index) {
+          at = i;
+          break;
+        }
+        if (isLiveSong(arr[i])) live++;
+      }
+      arr.splice(at, 0, it.songId);
+      sets[k] = { ...sets[k], songIds: arr };
+    });
+    const next = normalizeSets(sets);
+    setlistsRef.current = setlistsRef.current.map((x) => x.id === setlistId ? { ...x, sets: next } : x);
+    setSetlists((prev) => prev.map((x) => x.id === setlistId ? { ...x, sets: next } : x));
+    scheduleSetlistSetsSave(setlistId, next, sl.sets);
+  }
+  function pushStructuralUndo(entry) {
+    undoStackRef.current = undoStackRef.current.concat({ ...entry, at: Date.now() });
+    redoStackRef.current = [];
+    setUndoLen(undoStackRef.current.length);
+    setRedoLen(0);
+  }
+  function applyStructural(entry, which) {
+    if (entry.kind === "setlist") placeSongs(entry.setlistId, entry.items, which);
+    else if (entry.kind === "originals") saveOriginalsOrder(entry[which]);
+  }
+  function commitStructural(entry, toastMsg) {
+    const toastId = toastMsg ? Date.now() + Math.random() : null;
+    const withId = toastId ? { ...entry, toastId } : entry;
+    applyStructural(withId, "after");
+    pushStructuralUndo(withId);
+    if (toastId) setUndoToast({ id: toastId, msg: toastMsg, entry: withId });
+  }
+  function undoFromToast(t) {
+    setUndoToast(null);
+    const stack = undoStackRef.current;
+    const i = stack.findIndex((e) => e.toastId === t.id);
+    if (i !== -1 && i === stack.length - 1) {
+      performUndo();
+      return;
+    }
+    if (i !== -1) {
+      undoStackRef.current = stack.slice(0, i).concat(stack.slice(i + 1));
+      setUndoLen(undoStackRef.current.length);
+    }
+    applyStructural(t.entry, "before");
+  }
+  const songTitleOf = (id) => songsById[id] && songsById[id].title || "song";
+  function dropSongInShow(id, after) {
+    if (!activeSetlist) return;
+    const before = livePos(activeSetlist, id);
+    if (!before || before.set === after.set && before.index === after.index) return;
+    const where = before.set === after.set ? String(after.index + 1) : after.set + " \xB7 " + (after.index + 1);
+    commitStructural({ kind: "setlist", setlistId: activeSetlist.id, items: [{ songId: id, before, after }] }, "Moved " + songTitleOf(id) + " to " + where);
+  }
+  function removeSongsFromShow(ids) {
+    if (!activeSetlist) return;
+    const items = ids.map((id) => ({ songId: id, before: livePos(activeSetlist, id), after: null })).filter((it) => it.before);
+    if (!items.length) return;
+    const msg = items.length === 1 ? "Removed " + songTitleOf(items[0].songId) : "Removed " + items.length + " songs";
+    commitStructural({ kind: "setlist", setlistId: activeSetlist.id, items }, msg);
+  }
+  function moveSongsToSet(ids, setName) {
+    if (!activeSetlist) return;
+    const moving = new Set(ids);
+    let n = liveCount(activeSetlist, setName, moving);
+    const items = ids.map((id) => ({ songId: id, before: livePos(activeSetlist, id) })).filter((it) => it.before).map((it) => ({ ...it, after: { set: setName, index: n++ } }));
+    if (!items.length) return;
+    const msg = items.length === 1 ? "Moved " + songTitleOf(items[0].songId) + " to " + setName : "Moved " + items.length + " songs to " + setName;
+    commitStructural({ kind: "setlist", setlistId: activeSetlist.id, items }, msg);
+  }
+  function addSongsToShow(ids, setName, toastMsg) {
+    const sl = activeSetlist;
+    if (!sl) return;
+    const target = setName || slSectionOrder[slSectionOrder.length - 1];
+    let n = liveCount(setlistsRef.current.find((x) => x.id === sl.id) || sl, target);
+    const items = ids.filter((id) => !livePos(setlistsRef.current.find((x) => x.id === sl.id) || sl, id)).map((id) => ({ songId: id, before: null, after: { set: target, index: n++ } }));
+    if (!items.length) return;
+    commitStructural({ kind: "setlist", setlistId: sl.id, items }, toastMsg === void 0 ? "Added " + songTitleOf(items[0].songId) + " to " + target : toastMsg);
+  }
+  function saveOriginalsOrder(order) {
+    setOriginalsOrder(order);
+    supabaseCall("saveOriginalsOrder", () => saveOriginalsOrderToSupabase(order));
+  }
+  function reorderOriginals(next, prev, movedId) {
+    const msg = movedId ? "Moved " + songTitleOf(movedId) + " to " + (next.indexOf(movedId) + 1) : null;
+    commitStructural({ kind: "originals", before: prev, after: next }, msg);
+  }
+  function toggleMark(id) {
+    const s = songsById[id];
+    if (s) updateSong(id, { marked: !s.marked });
+  }
+  function setSongColor(id, value) {
+    updateSong(id, { [dotColorKey(activeViewId)]: value });
   }
   function applySetShape(sets, count, breakMin) {
     const src = Array.isArray(sets) ? sets : [];
@@ -3151,20 +3306,26 @@ function App() {
     });
     scheduleViewsSave();
   }
-  const poolSongs = useMemo(() => {
-    if (!songs) return [];
-    if (activeTab === "Setlist") return songs.filter((s) => setlistSongIdSet.has(s.id));
-    if (activeTab === "Not In Show") return songs.filter((s) => !setlistSongIdSet.has(s.id));
-    if (activeTab === "Originals") return songs.filter((s) => (s.tags || []).includes("Original"));
-    return songs;
-  }, [songs, activeTab, setlistSongIdSet]);
-  const searchResults = useMemo(() => {
+  const byTitle = (a, b) => a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
+  const searchGroups = useMemo(() => {
     const q = stripPunctuationForSearch(query.trim().toLowerCase());
-    if (!q) return [];
-    return poolSongs.filter(
+    if (!q || !songs) return [];
+    const matches = songs.filter(
       (s) => stripPunctuationForSearch(s.title.toLowerCase()).includes(q) || stripPunctuationForSearch((s.key || "").toLowerCase()).includes(q) || stripPunctuationForSearch((s.features || "").toLowerCase()).includes(q) || stripPunctuationForSearch((s.alexInstrument || "").toLowerCase()).includes(q)
     );
-  }, [poolSongs, query]);
+    if (activeTab !== "Setlist") return [{ label: null, songs: matches.slice().sort(byTitle), addable: false }];
+    const matchIds = new Set(matches.map((s) => s.id));
+    const inShow = [];
+    slSectionOrder.forEach((sec) => (slSongOrder[sec] || []).forEach((id) => {
+      if (matchIds.has(id) && songsById[id]) inShow.push(songsById[id]);
+    }));
+    const other = matches.filter((s) => !setlistSongIdSet.has(s.id)).sort(byTitle);
+    return [
+      { label: "In this show", songs: inShow, addable: false },
+      { label: "Other songs", songs: other, addable: !!activeSetlist }
+    ];
+  }, [songs, query, activeTab, slSectionOrder, slSongOrder, songsById, setlistSongIdSet, activeSetlist]);
+  const searchResults = useMemo(() => searchGroups.reduce((out, g) => out.concat(g.songs), []), [searchGroups]);
   const navIds = useMemo(() => {
     if (!songs) return [];
     if (query.trim()) return searchResults.map((s) => s.id);
@@ -3173,7 +3334,6 @@ function App() {
       slSectionOrder.forEach((sec) => (slSongOrder[sec] || []).forEach((id) => ids.push(id)));
       return ids;
     }
-    if (activeTab === "Not In Show") return notInShowIds;
     if (activeTab === "Originals") {
       const tagged = new Set(songs.filter((s) => (s.tags || []).includes("Original")).map((s) => s.id));
       const kept = (originalsOrder || []).filter((id) => tagged.has(id));
@@ -3196,41 +3356,50 @@ function App() {
   const originalsCount = songs.filter((s) => (s.tags || []).includes("Original")).length;
   const tabCounts = {
     Setlist: setlistSongIdSet.size,
-    "Not In Show": notInShowIds.length,
     Originals: originalsCount,
     "All Songs": songs.length
   };
   const currentViewName = views[activeViewId] ? views[activeViewId].name : null;
   const currentPersonField = todoFieldForViewName(currentViewName);
   const openTodoCount = currentPersonField ? songs.reduce((sum, s) => sum + (s[currentPersonField] || []).filter((it) => !it.done).length, 0) : 0;
-  return /* @__PURE__ */ React.createElement(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ React.createElement("div", { style: styles.root }, /* @__PURE__ */ React.createElement(FontLoad, null), /* @__PURE__ */ React.createElement("style", null, spinCss), /* @__PURE__ */ React.createElement(
-    Header,
+  return /* @__PURE__ */ React.createElement(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ React.createElement("div", { style: styles.root }, /* @__PURE__ */ React.createElement(FontLoad, null), /* @__PURE__ */ React.createElement("style", null, spinCss + gestureCss), /* @__PURE__ */ React.createElement(
+    TopBar,
     {
       isBeta,
+      openTodoCount: currentPersonField ? openTodoCount : 0,
+      onOpenSidebar: () => setShowSidebar(true),
+      query,
+      onQuery: setQuery,
+      searchInputRef,
       saveState,
       syncStatus,
-      onRefresh: handleManualRefresh,
-      refreshing,
-      manualRefreshing,
-      onBeforeReload: saveReloadSnapshot,
-      openTodoCount,
-      onOpenTodoScreen: currentPersonField ? () => setShowTodoScreen(true) : null,
-      lastSaveError,
-      driveNeedsAttentionCount: driveReview.duplicates.length + driveReview.ambiguous.length,
-      onOpenDriveReview: () => setShowDriveReviewScreen(true),
+      lastSaveError
+    }
+  ), /* @__PURE__ */ React.createElement(OverviewTabs, { activeTab, counts: tabCounts, onPick: setActiveTab }), showSidebar && /* @__PURE__ */ React.createElement(
+    Sidebar,
+    {
+      onClose: () => setShowSidebar(false),
       views,
       activeViewId,
       onSelectView: selectView,
-      onOpenRecentEdits: () => setShowRecentEdits(true),
+      openTodoCount,
+      onOpenTodoScreen: currentPersonField ? () => setShowTodoScreen(true) : null,
       canUndo: undoLen > 0,
       canRedo: redoLen > 0,
       onUndo: performUndo,
       onRedo: performRedo,
-      onCopySetlist: activeSetlist ? () => setShowCopySheet(true) : null,
+      onOpenRecentEdits: () => setShowRecentEdits(true),
       deletedCount: deletedSongs.length,
-      onOpenRecentlyDeleted: () => setShowRecentlyDeleted(true)
+      onOpenRecentlyDeleted: () => setShowRecentlyDeleted(true),
+      driveNeedsAttentionCount: driveReview.duplicates.length + driveReview.ambiguous.length,
+      onOpenDriveReview: () => setShowDriveReviewScreen(true),
+      onCopySetlist: activeSetlist ? () => setShowCopySheet(true) : null,
+      onRefresh: handleManualRefresh,
+      refreshing,
+      manualRefreshing,
+      onOpenZoom: () => setShowZoomControl(true)
     }
-  ), showRecentlyDeleted && /* @__PURE__ */ React.createElement(
+  ), showZoomControl && /* @__PURE__ */ React.createElement(ZoomControl, { onBeforeReload: saveReloadSnapshot, onClose: () => setShowZoomControl(false) }), showRecentlyDeleted && /* @__PURE__ */ React.createElement(
     RecentlyDeletedScreen,
     {
       songs: deletedSongs,
@@ -3321,39 +3490,107 @@ function App() {
         setOpenId(id);
       }
     }
-  ), /* @__PURE__ */ React.createElement("div", { style: styles.tabRow }, TABS.map((t) => {
-    const active = t === activeTab;
-    return /* @__PURE__ */ React.createElement("button", { key: t, onClick: () => setActiveTab(t), style: { ...styles.tab, ...active ? styles.tabActive : {} } }, t, /* @__PURE__ */ React.createElement("span", { style: { ...styles.tabCount, ...active ? { color: "var(--bg)" } : {} } }, tabCounts[t]));
-  })), /* @__PURE__ */ React.createElement("div", { style: styles.searchRow }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ React.createElement("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => setQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), query && /* @__PURE__ */ React.createElement("button", { onClick: () => setQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 15, color: "var(--dim)" }))), query.trim() ? /* @__PURE__ */ React.createElement(SearchResultsList, { songs: searchResults, onOpen: setOpenId }) : activeTab === "Setlist" ? /* @__PURE__ */ React.createElement("div", { style: styles.list }, /* @__PURE__ */ React.createElement(
-    SetlistBar,
+  ), query.trim() ? /* @__PURE__ */ React.createElement(
+    SearchResultsList,
     {
-      setlist: activeSetlist,
-      counts: slSongOrder,
-      sectionOrder: slSectionOrder,
-      setBreaks,
-      expanded: barExpanded,
-      onToggle: () => setBarExpanded((v) => !v),
-      onSwitch: () => setShowSetlistSwitch(true),
-      onEdit: () => setShowSetlistEdit("edit")
+      groups: searchGroups.map((g) => ({ label: g.label, songs: g.songs, onAdd: g.addable ? (id) => addSongsToShow([id], null) : null })),
+      viewId: activeViewId,
+      onOpen: setOpenId
     }
-  ), /* @__PURE__ */ React.createElement(
+  ) : activeTab === "Setlist" ? /* @__PURE__ */ React.createElement(
     SetlistView,
     {
       songs,
       sectionOrder: slSectionOrder,
       songOrder: slSongOrder,
       setBreaks,
+      viewId: activeViewId,
+      topContent: /* @__PURE__ */ React.createElement(
+        SetlistBar,
+        {
+          setlist: activeSetlist,
+          counts: slSongOrder,
+          sectionOrder: slSectionOrder,
+          setBreaks,
+          expanded: barExpanded,
+          onToggle: () => setBarExpanded((v) => !v),
+          onSwitch: () => setShowSetlistSwitch(true),
+          onEdit: () => setShowSetlistEdit("edit")
+        }
+      ),
       onOpen: setOpenId,
+      onHold: setSongMenuFor,
+      onDropSong: dropSongInShow,
+      onSwipeRemove: (id) => removeSongsFromShow([id]),
+      onToggleMark: toggleMark,
+      onOpenAdd: activeSetlist ? setAddSheetFor : null,
       onSongReorderCommit: commitSetlistSongReorder,
       onHeaderReorderCommit: commitSectionReorder,
       onRemoveFromSetlist: removeSongFromActiveSetlist,
+      onRemoveMany: removeSongsFromShow,
+      onMoveMany: moveSongsToSet,
       hasSetlist: !!activeSetlist,
-      noScrollWrapper: true
+      onRefresh: handleManualRefresh,
+      refreshing: manualRefreshing
     }
-  )) : activeTab === "Not In Show" ? /* @__PURE__ */ React.createElement(NotInShowView, { songs, order: notInShowIds, onOpen: setOpenId, onAdd: addSongToActiveSetlist }) : activeTab === "Originals" ? /* @__PURE__ */ React.createElement(OriginalsView, { songs, onOpen: setOpenId, order: originalsOrder, onReorderCommit: (newOrder) => {
-    setOriginalsOrder(newOrder);
-    supabaseCall("saveOriginalsOrder", () => saveOriginalsOrderToSupabase(newOrder));
-  } }) : /* @__PURE__ */ React.createElement(AllSongsView, { songs, onOpen: setOpenId }), /* @__PURE__ */ React.createElement("button", { onClick: addSong, style: styles.fab, "aria-label": "Add song" }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 24, color: "var(--bg)" })), openSong && /* @__PURE__ */ React.createElement(
+  ) : activeTab === "Originals" ? /* @__PURE__ */ React.createElement(
+    OriginalsView,
+    {
+      songs,
+      viewId: activeViewId,
+      onOpen: setOpenId,
+      order: originalsOrder,
+      onReorderCommit: reorderOriginals,
+      onHold: setSongMenuFor,
+      onToggleMark: toggleMark,
+      onRefresh: handleManualRefresh,
+      refreshing: manualRefreshing
+    }
+  ) : /* @__PURE__ */ React.createElement(
+    AllSongsView,
+    {
+      songs,
+      viewId: activeViewId,
+      onOpen: setOpenId,
+      onHold: setSongMenuFor,
+      onToggleMark: toggleMark,
+      onRefresh: handleManualRefresh,
+      refreshing: manualRefreshing
+    }
+  ), activeTab !== "Setlist" && !query.trim() && /* @__PURE__ */ React.createElement("button", { onClick: () => addSong({ original: activeTab === "Originals" }), style: styles.fab, "aria-label": activeTab === "Originals" ? "Add original song" : "Add song" }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 24, color: "var(--bg)" })), songMenuFor && songsById[songMenuFor] && (() => {
+    const ms = songsById[songMenuFor];
+    const pos = activeSetlist ? livePos(activeSetlist, ms.id) : null;
+    return /* @__PURE__ */ React.createElement(
+      SongActionSheet,
+      {
+        song: ms,
+        viewId: activeViewId,
+        inShow: !!pos,
+        currentSet: pos ? pos.set : null,
+        setNames: slSectionOrder,
+        onOpen: () => setOpenId(ms.id),
+        onColor: (v) => setSongColor(ms.id, v),
+        onToggleMark: () => toggleMark(ms.id),
+        onMoveTo: (n) => moveSongsToSet([ms.id], n),
+        onRemove: () => removeSongsFromShow([ms.id]),
+        onAddToShow: activeSetlist ? () => addSongsToShow([ms.id], null) : null,
+        onClose: () => setSongMenuFor(null)
+      }
+    );
+  })(), addSheetFor && activeSetlist && /* @__PURE__ */ React.createElement(
+    AddSongsSheet,
+    {
+      setName: addSheetFor,
+      songs: songs.filter((x) => !setlistSongIdSet.has(x.id)).sort(byTitle),
+      viewId: activeViewId,
+      onAdd: (id, setName) => addSongsToShow([id], setName, null),
+      onCreate: (setName) => {
+        setAddSheetFor(null);
+        addSong({ setName });
+      },
+      onClose: () => setAddSheetFor(null)
+    }
+  ), openSong && /* @__PURE__ */ React.createElement(
     SongDetail,
     {
       song: openSong,
@@ -3492,7 +3729,7 @@ function App() {
       },
       onClose: () => setShowCopySheet(false)
     }
-  ), /* @__PURE__ */ React.createElement(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ React.createElement("div", { style: styles.toast }, toast)));
+  ), /* @__PURE__ */ React.createElement(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ React.createElement(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ React.createElement("div", { style: styles.toast }, toast)));
 }
 function ViewPickerModal({ views, currentViewId, onPick }) {
   return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop }, /* @__PURE__ */ React.createElement("div", { style: styles.modalCard }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ React.createElement("div", { style: styles.modalSubtitle }, "Pick your view for this session."), /* @__PURE__ */ React.createElement("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
@@ -3510,113 +3747,66 @@ function ViewPickerModal({ views, currentViewId, onPick }) {
     );
   }))));
 }
-function Header({ isBeta, saveState, syncStatus, onRefresh, refreshing, manualRefreshing, onBeforeReload, openTodoCount, onOpenTodoScreen, lastSaveError, driveNeedsAttentionCount, onOpenDriveReview, views, activeViewId, onSelectView, onOpenRecentEdits, canUndo, canRedo, onUndo, onRedo, onCopySetlist, deletedCount, onOpenRecentlyDeleted }) {
-  const [showMenu, setShowMenu] = useState(false);
-  const [showZoomControl, setShowZoomControl] = useState(false);
-  useCloseMenuOnOutsideClick(showMenu, () => setShowMenu(false));
-  return /* @__PURE__ */ React.createElement("div", { style: styles.header }, /* @__PURE__ */ React.createElement("div", { style: styles.marqueeWrap }, isBeta ? /* @__PURE__ */ React.createElement("span", { style: styles.betaLogo }, "BETA") : /* @__PURE__ */ React.createElement("img", { src: LOGO_DATA_URI, alt: "Bellafaire Brothers", style: styles.logoImg }), /* @__PURE__ */ React.createElement(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } }, onOpenTodoScreen && /* @__PURE__ */ React.createElement("button", { onClick: onOpenTodoScreen, style: styles.todoHeaderBtn, "aria-label": "To-do list" }, /* @__PURE__ */ React.createElement(Icon, { name: "listCheck", size: 17, color: "var(--dim)" }), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.todoHeaderBadge }, openTodoCount)), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 16, color: "var(--dim)" })), showMenu && /* @__PURE__ */ React.createElement("div", { style: styles.metaMenu }, views && activeViewId && onSelectView && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuLabel }, "Viewing as"), /* @__PURE__ */ React.createElement(
+const SAVED_SHOW_MS = 3e3;
+function SearchStatus({ saveState, syncStatus, lastError, typing }) {
+  const online = useBrowserOnline();
+  let st = saveState;
+  if (st === "saving" && !online) st = "offline";
+  const [showSaved, setShowSaved] = useState(false);
+  useEffect(() => {
+    if (st !== "saved") {
+      setShowSaved(false);
+      return;
+    }
+    setShowSaved(true);
+    const t = setTimeout(() => setShowSaved(false), SAVED_SHOW_MS);
+    return () => clearTimeout(t);
+  }, [st]);
+  let label = null, color = null;
+  if (st === "offline") {
+    label = "Offline";
+    color = "var(--needs)";
+  } else if (syncStatus === "error") {
+    label = "Sync error";
+    color = "var(--needs)";
+  } else if (st === "error") {
+    label = "Save failed";
+    color = "var(--needs)";
+  } else if (!typing && st === "saving") {
+    label = "Saving\u2026";
+    color = "var(--yellow)";
+  } else if (!typing && showSaved) {
+    label = "Saved \u2713";
+    color = "var(--ready)";
+  }
+  if (!label) return null;
+  const showDiag = () => alert((lastError ? "Last save error:\n" + lastError + "\n\n" : "") + formatDiagLog());
+  return /* @__PURE__ */ React.createElement("span", { style: { ...styles.searchStatus, color }, onClick: showDiag, title: lastError || "Tap for diagnostics", "data-save-status": "" }, label);
+}
+function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError }) {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.topBar }, /* @__PURE__ */ React.createElement("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ React.createElement(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.burgerDot })), /* @__PURE__ */ React.createElement("div", { style: styles.searchField }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ React.createElement("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ React.createElement(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ React.createElement("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 15, color: "var(--dim)" }))));
+}
+function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom }) {
+  const act = (fn) => () => {
+    onClose();
+    fn();
+  };
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.sidebarShade, onClick: onClose, "data-sidebar-shade": "" }), /* @__PURE__ */ React.createElement("div", { style: styles.sidebar, role: "dialog", "aria-label": "Menu", "data-sidebar": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sidebarTop }, /* @__PURE__ */ React.createElement("img", { src: LOGO_DATA_URI, alt: "Bellafaire Brothers", style: styles.logoImg }), /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.sidebarClose, "aria-label": "Close menu" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 20, color: "var(--dim)" }))), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarScroll }, views && activeViewId && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSec }, "Viewing as"), /* @__PURE__ */ React.createElement(
     "select",
     {
       value: activeViewId,
-      onChange: (e) => {
-        onSelectView(e.target.value);
-        setShowMenu(false);
-      },
-      style: { ...styles.metaSelect, width: "100%", color: "var(--gold)", borderColor: "rgba(227,168,59,0.45)" }
+      onChange: (e) => onSelectView(e.target.value),
+      style: styles.sidebarView,
+      "aria-label": "Viewing as"
     },
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ React.createElement("option", { key: vid, value: vid }, views[vid].name) : null)
-  ), /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuDivider })), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onRefresh();
-        setShowMenu(false);
-      },
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8 },
-      disabled: refreshing
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "refresh", size: 14, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }),
-    "Refresh"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onOpenDriveReview();
-        setShowMenu(false);
-      },
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }
-    },
-    "Review Drive links",
-    driveNeedsAttentionCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.driveMenuBadge }, driveNeedsAttentionCount)
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onUndo();
-        setShowMenu(false);
-      },
-      disabled: !canUndo,
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8, opacity: canUndo ? 1 : 0.35 }
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "undo", size: 14, color: "var(--dim)" }),
-    "Undo"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onRedo();
-        setShowMenu(false);
-      },
-      disabled: !canRedo,
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8, opacity: canRedo ? 1 : 0.35 }
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 14, color: "var(--dim)" }),
-    "Redo"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onOpenRecentEdits();
-        setShowMenu(false);
-      },
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8 }
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 14, color: "var(--dim)" }),
-    "Recent edits"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onOpenRecentlyDeleted();
-        setShowMenu(false);
-      },
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8 }
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 14, color: "var(--dim)" }),
-    /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Recently deleted"),
-    deletedCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.deletedMenuCount }, deletedCount)
-  ), onCopySetlist && /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        onCopySetlist();
-        setShowMenu(false);
-      },
-      style: { ...styles.sectionMenuItem, display: "flex", alignItems: "center", gap: 8 }
-    },
-    /* @__PURE__ */ React.createElement(Icon, { name: "clipboard", size: 14, color: "var(--dim)" }),
-    "Copy setlist"
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        setShowZoomControl(true);
-        setShowMenu(false);
-      },
-      style: styles.sectionMenuItem
-    },
-    "Zoom"
-  ), /* @__PURE__ */ React.createElement("div", { style: styles.metaMenuVersion }, "v", APP_VERSION)))), showZoomControl && /* @__PURE__ */ React.createElement(ZoomControl, { onBeforeReload, onClose: () => setShowZoomControl(false) }));
+  )), onOpenTodoScreen && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ React.createElement(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "My to-dos"), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ React.createElement(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Undo")), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Redo")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Recent edits")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ React.createElement(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Review Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ React.createElement(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Copy setlist")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ React.createElement(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ React.createElement("span", null, "Refresh")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ React.createElement(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Zoom")), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+}
+function OverviewTabs({ activeTab, counts, onPick }) {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.utabs, role: "tablist" }, TABS.map((t) => {
+    const on = t === activeTab;
+    return /* @__PURE__ */ React.createElement("button", { key: t, role: "tab", "aria-selected": on, onClick: () => onPick(t), style: { ...styles.utab, ...on ? styles.utabActive : {} } }, t, /* @__PURE__ */ React.createElement("span", { style: styles.utabCount }, counts[t]));
+  }));
 }
 function SyncIndicator({ status, compact }) {
   const base = compact ? styles.saveTagCompact : styles.saveTag;
@@ -3774,7 +3964,7 @@ function SetlistBar({ setlist, counts, sectionOrder, setBreaks, expanded, onTogg
     ...setNames.length > 1 ? setNames.map((s) => ({ key: s, num: (counts && counts[s] || []).length, label: s, accent: false })) : [],
     ...totalBreak > 0 ? [{ key: "__break", num: totalBreak + "m", label: "Break", accent: true }] : []
   ];
-  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarRow, onClick: onToggle, "aria-expanded": expanded }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: expanded ? "chevronUp" : "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), expanded && /* @__PURE__ */ React.createElement("div", { style: styles.slBarPanel }, /* @__PURE__ */ React.createElement("div", { style: styles.slStatBar }, cells.map((c, i) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), /* @__PURE__ */ React.createElement("button", { style: styles.slBarInfoBtn, onClick: onToggle, "aria-expanded": expanded, "aria-label": "Show details" }, /* @__PURE__ */ React.createElement(Icon, { name: "info", size: 18, color: expanded ? "var(--gold)" : "var(--dim)" }))), expanded && /* @__PURE__ */ React.createElement("div", { style: styles.slBarPanel }, /* @__PURE__ */ React.createElement("div", { style: styles.slStatBar }, cells.map((c, i) => /* @__PURE__ */ React.createElement(
     "div",
     {
       key: c.key,
@@ -3896,7 +4086,342 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
     "Delete"
   )), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%" }, onClick: onClose }, "Cancel")));
 }
-function SetlistView({ songs, sectionOrder, songOrder, setBreaks, onOpen, onSongReorderCommit, onHeaderReorderCommit, onRemoveFromSetlist, hasSetlist, noScrollWrapper }) {
+const HOLD_MS = 450;
+const TOUCH_SLOP = 8;
+const SWIPE_COMMIT = 0.4;
+const PULL_REFRESH_PX = 70;
+const DRAG_EDGE_PX = 70;
+function flushNow(fn) {
+  if (typeof ReactDOM !== "undefined" && ReactDOM.flushSync) ReactDOM.flushSync(fn);
+  else fn();
+}
+function useListGestures(scrollRef, cfgIn) {
+  const cfgRef = useRef(cfgIn);
+  cfgRef.current = cfgIn;
+  const [pull, setPull] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return void 0;
+    let g = null;
+    let raf = 0;
+    const cfg = () => cfgRef.current || {};
+    const unders = (w) => w.querySelectorAll("[data-under]");
+    const rowOf = (w) => w.querySelector("[data-row]");
+    function resetWrap(w) {
+      w.style.transform = "";
+      w.classList.remove("sl-shift", "sl-lifted");
+      const row = rowOf(w);
+      if (row) {
+        row.style.transform = "";
+        row.style.transition = "";
+      }
+      unders(w).forEach((u) => {
+        u.style.opacity = 0;
+      });
+    }
+    function cancel() {
+      cancelAnimationFrame(raf);
+      if (g) clearTimeout(g.timer);
+      el.querySelectorAll("[data-dnd]").forEach((n) => {
+        n.style.transform = "";
+        n.classList.remove("sl-shift", "sl-lifted");
+        if (n.getAttribute("data-dnd") === "song") resetWrap(n);
+      });
+      if (g && g.pull) setPull(0);
+      g = null;
+    }
+    function onStart(e) {
+      if (g) {
+        cancel();
+        return;
+      }
+      if (e.touches.length > 1) return;
+      const c = cfg();
+      if (c.disabled) return;
+      const t = e.touches[0];
+      const target = e.target;
+      if (target && target.closest && target.closest("[data-nogesture]")) return;
+      const w = target && target.closest ? target.closest("[data-dnd='song']") : null;
+      g = { w, id: w ? w.getAttribute("data-id") : null, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, mode: "pending", st0: el.scrollTop, pull: 0, dx: 0 };
+      if (w && c.onHold) {
+        g.timer = setTimeout(() => {
+          if (g && g.mode === "pending") {
+            g.mode = "held";
+            w.classList.add("sl-lifted");
+          }
+        }, HOLD_MS);
+      }
+    }
+    function onMove(e) {
+      if (!g) return;
+      const t = e.touches[0];
+      g.x = t.clientX;
+      g.y = t.clientY;
+      const dx = g.x - g.x0, dy = g.y - g.y0;
+      const c = cfg();
+      if (g.mode === "pending" && (Math.abs(dx) > TOUCH_SLOP || Math.abs(dy) > TOUCH_SLOP)) {
+        clearTimeout(g.timer);
+        const horiz = Math.abs(dx) > Math.abs(dy) * 1.2;
+        const allowed = dx > 0 ? c.canSwipeRight && c.canSwipeRight(g.id) : c.canSwipeLeft && c.canSwipeLeft(g.id);
+        g.mode = g.w && horiz && allowed ? "swipe" : "scroll";
+      }
+      if (g.mode === "held" && (Math.abs(dx) > TOUCH_SLOP || Math.abs(dy) > TOUCH_SLOP)) {
+        if (c.canDrag && c.canDrag(g.id)) startDrag();
+        else {
+          g.w.classList.remove("sl-lifted");
+          g.mode = "dead";
+        }
+      }
+      if (g.mode === "drag") {
+        e.preventDefault();
+        moveDrag();
+      } else if (g.mode === "swipe") {
+        e.preventDefault();
+        moveSwipe(dx);
+      } else if (g.mode === "held" || g.mode === "dead") {
+        if (e.cancelable) e.preventDefault();
+      } else if (g.mode === "scroll" && c.onRefresh && g.st0 <= 0) {
+        const p = Math.max(0, Math.round(dy / 4) * 4);
+        if (p !== g.pull) {
+          g.pull = p;
+          setPull(p);
+        }
+      }
+    }
+    function onEnd(e) {
+      if (!g) return;
+      clearTimeout(g.timer);
+      const cur = g;
+      const mode = cur.mode;
+      if (mode !== "pending" && mode !== "scroll" && e.cancelable) e.preventDefault();
+      if (e.type === "touchcancel") {
+        cancel();
+        return;
+      }
+      g = null;
+      const c = cfg();
+      if (cur.pull) {
+        setPull(0);
+        if (cur.pull >= PULL_REFRESH_PX && c.onRefresh) c.onRefresh();
+      }
+      if (mode === "held") {
+        cur.w.classList.remove("sl-lifted");
+        if (c.onHold) c.onHold(cur.id);
+      } else if (mode === "dead") cur.w.classList.remove("sl-lifted");
+      else if (mode === "drag") endDrag(cur);
+      else if (mode === "swipe") endSwipe(cur);
+    }
+    function startDrag() {
+      g.mode = "drag";
+      g.items = Array.from(el.querySelectorAll("[data-dnd]"));
+      g.from = g.items.indexOf(g.w);
+      g.to = g.from;
+      const st = el.scrollTop;
+      g.rects = g.items.map((n) => {
+        const r = n.getBoundingClientRect();
+        return { top: r.top + st, h: r.height };
+      });
+      const gap = parseFloat(getComputedStyle(el).rowGap) || 4;
+      g.shift = g.rects[g.from].h + gap;
+      g.items.forEach((n) => {
+        if (n !== g.w) n.classList.add("sl-shift");
+      });
+      const loop = () => {
+        if (!g || g.mode !== "drag") return;
+        const r = el.getBoundingClientRect();
+        const edge = DRAG_EDGE_PX * UI_SCALE;
+        let v = 0;
+        if (g.y < r.top + edge) v = -Math.ceil((r.top + edge - g.y) / 6);
+        else if (g.y > r.bottom - edge) v = Math.ceil((g.y - (r.bottom - edge)) / 6);
+        if (v) {
+          const before = el.scrollTop;
+          el.scrollTop = before + v;
+          if (el.scrollTop !== before) moveDrag();
+        }
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
+    }
+    function moveDrag() {
+      const dy = g.y - g.y0 + (el.scrollTop - g.st0);
+      g.w.style.transform = "translateY(" + dy + "px)";
+      const center = g.rects[g.from].top + g.rects[g.from].h / 2 + dy;
+      let to = g.from;
+      if (dy > 0) {
+        for (let i = g.from + 1; i < g.rects.length; i++) {
+          if (center > g.rects[i].top + g.rects[i].h / 2) to = i;
+          else break;
+        }
+      } else {
+        for (let i = g.from - 1; i >= 0; i--) {
+          if (center < g.rects[i].top + g.rects[i].h / 2) to = i;
+          else break;
+        }
+      }
+      g.to = to;
+      g.items.forEach((n, i) => {
+        if (n === g.w) return;
+        let s = 0;
+        if (g.from < to && i > g.from && i <= to) s = -g.shift;
+        if (g.from > to && i < g.from && i >= to) s = g.shift;
+        n.style.transform = s ? "translateY(" + s + "px)" : "";
+      });
+    }
+    function endDrag(cur) {
+      cancelAnimationFrame(raf);
+      const c = cfg();
+      const clear = () => cur.items.forEach((n) => {
+        n.style.transform = "";
+        n.classList.remove("sl-shift", "sl-lifted");
+      });
+      if (cur.to === cur.from || !c.onDrop) {
+        clear();
+        return;
+      }
+      const seq = cur.items.slice();
+      seq.splice(cur.from, 1);
+      seq.splice(cur.to, 0, cur.w);
+      const out = seq.map((n) => ({ kind: n.getAttribute("data-dnd"), id: n.getAttribute("data-id"), set: n.getAttribute("data-set") }));
+      flushNow(() => c.onDrop(cur.id, out));
+      clear();
+    }
+    function moveSwipe(dx) {
+      const c = cfg();
+      if (dx > 0 && !(c.canSwipeRight && c.canSwipeRight(g.id))) dx = 0;
+      if (dx < 0 && !(c.canSwipeLeft && c.canSwipeLeft(g.id))) dx = 0;
+      g.dx = dx;
+      const row = rowOf(g.w);
+      if (row) row.style.transform = "translateX(" + dx + "px)";
+      const W = g.w.offsetWidth;
+      const past = Math.abs(dx) > W * SWIPE_COMMIT;
+      const l = g.w.querySelector("[data-under='l']");
+      const r = g.w.querySelector("[data-under='r']");
+      if (l) {
+        l.style.opacity = dx > 0 ? 1 : 0;
+        l.style.filter = past ? "none" : "saturate(.5) brightness(.8)";
+      }
+      if (r) {
+        r.style.opacity = dx < 0 ? 1 : 0;
+        r.style.filter = past ? "none" : "saturate(.5) brightness(.8)";
+      }
+    }
+    function snapBack(w) {
+      const row = rowOf(w);
+      if (!row) return;
+      row.style.transition = "transform .2s ease";
+      row.style.transform = "";
+      setTimeout(() => {
+        row.style.transition = "";
+        unders(w).forEach((u) => {
+          u.style.opacity = 0;
+        });
+      }, 200);
+    }
+    function endSwipe(cur) {
+      const c = cfg();
+      const W = cur.w.offsetWidth;
+      const dx = cur.dx || 0;
+      if (Math.abs(dx) <= W * SWIPE_COMMIT) {
+        snapBack(cur.w);
+        return;
+      }
+      if (dx > 0) {
+        snapBack(cur.w);
+        if (c.onSwipeRight) c.onSwipeRight(cur.id);
+        return;
+      }
+      const row = rowOf(cur.w);
+      if (row) {
+        row.style.transition = "transform .18s ease";
+        row.style.transform = "translateX(" + (-W - 20) + "px)";
+      }
+      setTimeout(() => {
+        if (c.onSwipeLeft) flushNow(() => c.onSwipeLeft(cur.id));
+        if (cur.w.isConnected) resetWrap(cur.w);
+      }, 180);
+    }
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd, { passive: false });
+    el.addEventListener("touchcancel", onEnd, { passive: false });
+    return () => {
+      cancel();
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("touchcancel", onEnd);
+    };
+  }, []);
+  return { pull };
+}
+const gestureCss = `
+.sl-row{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y;will-change:transform}
+.sl-row *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sl-wrap.sl-lifted{z-index:10;overflow:visible!important}
+.sl-wrap.sl-lifted .sl-row{background:var(--surface-raised)!important;border-color:var(--gold)!important;box-shadow:0 10px 28px rgba(0,0,0,.6);transform:scale(1.03)}
+.sl-shift{transition:transform .18s ease}
+@keyframes slToastIn{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+`;
+const _listScrollMemory = {};
+function useRememberScroll(ref, key) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return void 0;
+    if (_listScrollMemory[key]) el.scrollTop = _listScrollMemory[key];
+    const onScroll = () => {
+      _listScrollMemory[key] = el.scrollTop;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [key]);
+}
+function PullIndicator({ pull, refreshing }) {
+  if (!pull && !refreshing) return null;
+  const ready = pull >= PULL_REFRESH_PX;
+  return /* @__PURE__ */ React.createElement("div", { style: styles.pullIndicator, "aria-live": "polite" }, /* @__PURE__ */ React.createElement(
+    Icon,
+    {
+      name: "refresh",
+      size: 15,
+      color: ready || refreshing ? "var(--gold)" : "var(--dim)",
+      className: refreshing ? "spin" : "",
+      style: refreshing ? void 0 : { transform: "rotate(" + Math.round(Math.min(pull, PULL_REFRESH_PX) / PULL_REFRESH_PX * 270) + "deg)" }
+    }
+  ), /* @__PURE__ */ React.createElement("span", null, refreshing ? "Refreshing\u2026" : ready ? "Let go to refresh" : "Pull to refresh"));
+}
+function SongRow({ song, viewId, num, setName, canRemove, onOpen, onHold, dragging, rowRef, handle, trailing, selectMode, selected, onToggleSelect }) {
+  const marked = !!song.marked;
+  const tap = selectMode ? () => onToggleSelect(song.id) : () => onOpen(song.id);
+  return /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      ref: rowRef,
+      "data-dnd": "song",
+      "data-id": song.id,
+      "data-set": setName || "",
+      className: "sl-wrap",
+      style: styles.swipeWrap
+    },
+    /* @__PURE__ */ React.createElement("div", { "data-under": "l", style: styles.swipeUnderL }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 15, color: "var(--bg)" }), marked ? "Unmark" : "Mark"),
+    canRemove && /* @__PURE__ */ React.createElement("div", { "data-under": "r", style: styles.swipeUnderR }, "Remove"),
+    /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        "data-row": "",
+        className: "sl-row",
+        style: { ...styles.dragRow, ...dragging ? styles.dragging : {}, ...selected ? styles.rowSelected : {} },
+        onContextMenu: onHold && !selectMode ? (e) => {
+          e.preventDefault();
+          onHold(song.id);
+        } : void 0
+      },
+      handle,
+      /* @__PURE__ */ React.createElement("button", { onClick: tap, style: styles.rowMain }, selectMode && /* @__PURE__ */ React.createElement("span", { style: { ...styles.selectCheck, ...selected ? styles.selectCheckOn : {} } }, selected && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13, color: "var(--bg)" })), num != null ? /* @__PURE__ */ React.createElement("span", { style: { ...styles.songNum, ...marked ? styles.songNumMarked : {} }, "data-marked": marked ? "" : void 0 }, num) : marked ? /* @__PURE__ */ React.createElement("span", { style: styles.markBadge, "data-marked": "" }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, color: "var(--bg)" })) : null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(song, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song })),
+      trailing
+    )
+  );
+}
+function SetlistView({ songs, sectionOrder, songOrder, setBreaks, viewId, topContent, onOpen, onHold, onDropSong, onSwipeRemove, onToggleMark, onOpenAdd, onSongReorderCommit, onHeaderReorderCommit, onRemoveFromSetlist, onRemoveMany, onMoveMany, hasSetlist, onRefresh, refreshing }) {
   const songsById = useMemo(() => Object.fromEntries(songs.map((s) => [s.id, s])), [songs]);
   const [localSectionOrder, setLocalSectionOrder] = useState(sectionOrder);
   const [localSongOrder, setLocalSongOrder] = useState(songOrder);
@@ -3904,10 +4429,14 @@ function SetlistView({ songs, sectionOrder, songOrder, setBreaks, onOpen, onSong
   const localSongOrderRef = useRef(songOrder);
   const draggingRef = useRef(null);
   const rowRefs = useRef({});
+  const scrollRef = useRef(null);
   const [activeDragId, setActiveDragId] = useState(null);
   const [editMode, setEditMode] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState([]);
   const [openHeaderMenuFor, setOpenHeaderMenuFor] = useState(null);
   useCloseMenuOnOutsideClick(openHeaderMenuFor !== null, () => setOpenHeaderMenuFor(null));
+  useRememberScroll(scrollRef, "Setlist");
   useEffect(() => {
     if (!draggingRef.current) {
       setLocalSectionOrder(sectionOrder);
@@ -3916,6 +4445,46 @@ function SetlistView({ songs, sectionOrder, songOrder, setBreaks, onOpen, onSong
       localSongOrderRef.current = songOrder;
     }
   }, [sectionOrder, songOrder]);
+  useEffect(() => {
+    if (!selected.length) return;
+    const inShow = /* @__PURE__ */ new Set();
+    sectionOrder.forEach((sec) => (songOrder[sec] || []).forEach((id) => inShow.add(id)));
+    const kept = selected.filter((id) => inShow.has(id));
+    if (kept.length !== selected.length) setSelected(kept);
+  }, [sectionOrder, songOrder]);
+  const { pull } = useListGestures(scrollRef, {
+    disabled: editMode || selectMode,
+    canDrag: () => true,
+    canSwipeRight: () => !!onToggleMark,
+    canSwipeLeft: () => !!onSwipeRemove,
+    onHold,
+    onSwipeRight: (id) => onToggleMark(id),
+    onSwipeLeft: (id) => onSwipeRemove(id),
+    onRefresh,
+    onDrop: (id, seq) => {
+      const names = localSectionOrderRef.current;
+      let cur = names[0];
+      const next = {};
+      names.forEach((n) => {
+        next[n] = [];
+      });
+      let after = null;
+      seq.forEach((it) => {
+        if (it.kind === "header") {
+          cur = it.set;
+          return;
+        }
+        if (it.kind !== "song" || !cur) return;
+        if (it.id === id) after = { set: cur, index: next[cur].length };
+        next[cur].push(it.id);
+      });
+      if (!after) return;
+      const merged = { ...localSongOrderRef.current, ...next };
+      localSongOrderRef.current = merged;
+      setLocalSongOrder(merged);
+      onDropSong(id, after);
+    }
+  });
   const setRowRef = (key) => (el) => {
     if (el) rowRefs.current[key] = el;
     else delete rowRefs.current[key];
@@ -3960,81 +4529,135 @@ function SetlistView({ songs, sectionOrder, songOrder, setBreaks, onOpen, onSong
     document.body.style.userSelect = "";
     window.removeEventListener("pointermove", handlePointerMove);
     window.removeEventListener("pointerup", handlePointerUp);
-    if (drag.type === "header") {
-      onHeaderReorderCommit(localSectionOrderRef.current);
-    } else {
-      const finalSongOrder = localSongOrderRef.current;
-      const sectionUpdates = {};
-      Object.entries(finalSongOrder).forEach(([sec, ids]) => {
-        ids.forEach((id) => {
-          const s = songsById[id];
-          if (s && s.section !== sec) sectionUpdates[id] = sec;
-        });
-      });
-      onSongReorderCommit(finalSongOrder, sectionUpdates);
-    }
+    if (drag.type === "header") onHeaderReorderCommit(localSectionOrderRef.current);
+    else onSongReorderCommit(localSongOrderRef.current);
   }
-  function startHeaderDrag(section) {
+  function startEditDrag(type, id) {
     return (e) => {
       e.preventDefault();
-      draggingRef.current = { type: "header", id: section };
-      setActiveDragId("header:" + section);
+      e.stopPropagation();
+      draggingRef.current = { type, id };
+      setActiveDragId(type + ":" + id);
       document.body.style.userSelect = "none";
       window.addEventListener("pointermove", handlePointerMove);
       window.addEventListener("pointerup", handlePointerUp);
     };
   }
-  function startSongDrag(id) {
-    return (e) => {
-      e.preventDefault();
-      draggingRef.current = { type: "song", id };
-      setActiveDragId("song:" + id);
-      document.body.style.userSelect = "none";
-      window.addEventListener("pointermove", handlePointerMove);
-      window.addEventListener("pointerup", handlePointerUp);
-    };
+  function exitSelect() {
+    setSelectMode(false);
+    setSelected([]);
   }
-  const isEmpty = localSectionOrder.every((sec) => (localSongOrder[sec] || []).length === 0);
+  function toggleSelect(id) {
+    setSelected((cur) => cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  }
+  function selectedInOrder() {
+    const out = [];
+    localSectionOrder.forEach((sec) => (localSongOrder[sec] || []).forEach((id) => {
+      if (selected.includes(id)) out.push(id);
+    }));
+    return out;
+  }
   const brk = (i) => setBreaks && setBreaks[i] || 0;
-  const Wrap = noScrollWrapper ? React.Fragment : (p) => /* @__PURE__ */ React.createElement("div", { style: styles.list }, p.children);
-  return /* @__PURE__ */ React.createElement(Wrap, null, localSectionOrder.map((sec, secIndex) => /* @__PURE__ */ React.createElement(React.Fragment, { key: sec }, /* @__PURE__ */ React.createElement("div", { ref: setRowRef("header:" + sec), style: { ...styles.sectionDivider, ...activeDragId === "header:" + sec ? styles.dragging : {} } }, /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, sec), /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, (localSongOrder[sec] || []).length), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setOpenHeaderMenuFor((cur) => cur === sec ? null : sec), style: styles.atomicMenuBtn, "aria-label": "Set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 16, color: "var(--dim)" })), openHeaderMenuFor === sec && /* @__PURE__ */ React.createElement("div", { style: styles.sectionMenu }, /* @__PURE__ */ React.createElement(
-    "button",
+  const plain = !editMode && !selectMode;
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement(PullIndicator, { pull, refreshing }), /* @__PURE__ */ React.createElement("div", { ref: scrollRef, style: styles.list, "data-list": "setlist" }, topContent, hasSetlist !== false && localSectionOrder.map((sec, secIndex) => /* @__PURE__ */ React.createElement(React.Fragment, { key: sec }, /* @__PURE__ */ React.createElement(
+    "div",
     {
-      onClick: () => {
-        setEditMode((v) => !v);
-        setOpenHeaderMenuFor(null);
-      },
-      style: styles.sectionMenuItem
+      ref: setRowRef("header:" + sec),
+      "data-dnd": "header",
+      "data-set": sec,
+      style: { ...styles.sectionDivider, ...activeDragId === "header:" + sec ? styles.dragging : {} }
     },
-    editMode ? "Done editing order" : "Edit order"
-  ))), editMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startHeaderDrag(sec), style: styles.dragHandle }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" }))), (localSongOrder[sec] || []).map((id, songIdx) => {
-    const s = songsById[id];
-    if (!s) return null;
-    return /* @__PURE__ */ React.createElement("div", { key: id, ref: setRowRef("song:" + id), style: { ...styles.dragRow, ...activeDragId === "song:" + id ? styles.dragging : {} } }, editMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startSongDrag(id), style: styles.dragHandle }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(id), style: styles.rowMain }, /* @__PURE__ */ React.createElement("span", { style: styles.songNum }, songIdx + 1), /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })), editMode && onRemoveFromSetlist && /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, sec),
+    /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, (localSongOrder[sec] || []).length),
+    /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setOpenHeaderMenuFor((cur) => cur === sec ? null : sec), style: styles.atomicMenuBtn, "aria-label": "Set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 16, color: "var(--dim)" })), openHeaderMenuFor === sec && /* @__PURE__ */ React.createElement("div", { style: styles.sectionMenu }, /* @__PURE__ */ React.createElement(
       "button",
       {
-        onClick: () => onRemoveFromSetlist(id),
-        style: styles.slRemoveBtn,
-        "aria-label": "Remove from setlist",
-        title: "Remove from setlist"
+        onClick: () => {
+          setEditMode((v) => !v);
+          exitSelect();
+          setOpenHeaderMenuFor(null);
+        },
+        style: styles.sectionMenuItem
       },
-      /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 15, color: "var(--needs)" })
-    ));
-  }), brk(secIndex) > 0 && secIndex < localSectionOrder.length - 1 && /* @__PURE__ */ React.createElement("div", { style: styles.breakRow }, /* @__PURE__ */ React.createElement("span", { style: styles.breakLabel }, brk(secIndex), " min break")))), hasSetlist === false ? /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No setlist yet.")) : isEmpty ? /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs in this setlist \u2014 add from the Not In Show tab, or tap +.")) : null);
-}
-function NotInShowView({ songs, order, onOpen, onAdd }) {
-  const songsById = useMemo(() => Object.fromEntries(songs.map((s) => [s.id, s])), [songs]);
-  return /* @__PURE__ */ React.createElement("div", { style: styles.list }, order.map((id) => {
+      editMode ? "Done editing order" : "Edit order"
+    ), /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        onClick: () => {
+          setEditMode(false);
+          setSelectMode((v) => !v);
+          setSelected([]);
+          setOpenHeaderMenuFor(null);
+        },
+        style: styles.sectionMenuItem
+      },
+      selectMode ? "Done selecting" : "Select several"
+    ))),
+    editMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startEditDrag("header", sec), style: styles.dragHandle, "data-grip": "" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" }))
+  ), (localSongOrder[sec] || []).map((id, songIdx) => {
     const s = songsById[id];
     if (!s) return null;
-    return /* @__PURE__ */ React.createElement("div", { key: id, style: styles.row }, /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(id), style: { ...styles.rowMain, padding: "4px 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })), onAdd && /* @__PURE__ */ React.createElement("button", { onClick: () => onAdd(id), style: styles.nisAddBtn, "aria-label": "Add to setlist" }, "Add"));
-  }), order.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "Every song is in this setlist.")));
+    return /* @__PURE__ */ React.createElement(
+      SongRow,
+      {
+        key: id,
+        song: s,
+        viewId,
+        num: songIdx + 1,
+        setName: sec,
+        canRemove: plain && !!onSwipeRemove,
+        onOpen,
+        onHold: plain ? onHold : null,
+        rowRef: setRowRef("song:" + id),
+        dragging: activeDragId === "song:" + id,
+        selectMode,
+        selected: selected.includes(id),
+        onToggleSelect: toggleSelect,
+        handle: editMode ? /* @__PURE__ */ React.createElement("span", { onPointerDown: startEditDrag("song", id), style: styles.dragHandle, "data-grip": "" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" })) : null,
+        trailing: editMode && onRemoveFromSetlist ? /* @__PURE__ */ React.createElement("button", { onClick: () => onRemoveFromSetlist(id), style: styles.slRemoveBtn, "aria-label": "Remove from setlist", title: "Remove from setlist" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 15, color: "var(--needs)" })) : null
+      }
+    );
+  }), plain && onOpenAdd && /* @__PURE__ */ React.createElement("button", { "data-dnd": "other", style: styles.addSongRow, onClick: () => onOpenAdd(sec) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Add song"), brk(secIndex) > 0 && secIndex < localSectionOrder.length - 1 && /* @__PURE__ */ React.createElement("div", { "data-dnd": "other", style: styles.breakRow }, /* @__PURE__ */ React.createElement("span", { style: styles.breakLabel }, brk(secIndex), " min break")))), hasSetlist === false && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No setlist yet."))), selectMode && /* @__PURE__ */ React.createElement("div", { style: styles.selectBar, "data-select-bar": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.selectBarTop }, /* @__PURE__ */ React.createElement("span", { style: styles.selectBarCount }, selected.length, " selected"), /* @__PURE__ */ React.createElement("button", { style: styles.selectBarDone, onClick: exitSelect }, "Done")), /* @__PURE__ */ React.createElement("div", { style: styles.selectBarActions }, localSectionOrder.length > 1 && localSectionOrder.map((sec) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: sec,
+      style: { ...styles.selectBarBtn, opacity: selected.length ? 1 : 0.4 },
+      disabled: !selected.length,
+      onClick: () => {
+        onMoveMany(selectedInOrder(), sec);
+        exitSelect();
+      }
+    },
+    "Move to ",
+    sec
+  )), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      style: { ...styles.selectBarBtn, ...styles.selectBarBtnRed, opacity: selected.length ? 1 : 0.4 },
+      disabled: !selected.length,
+      onClick: () => {
+        onRemoveMany(selectedInOrder());
+        exitSelect();
+      }
+    },
+    "Remove"
+  ))));
 }
-function AllSongsView({ songs, onOpen }) {
+function AllSongsView({ songs, viewId, onOpen, onHold, onToggleMark, onRefresh, refreshing }) {
   const sorted = useMemo(() => [...songs].sort((a, b) => a.title.localeCompare(b.title, void 0, { sensitivity: "base" })), [songs]);
-  return /* @__PURE__ */ React.createElement("div", { style: styles.list }, sorted.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, onClick: () => onOpen(s.id), style: styles.row }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }))), sorted.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs yet.")));
+  const scrollRef = useRef(null);
+  useRememberScroll(scrollRef, "All Songs");
+  const { pull } = useListGestures(scrollRef, {
+    canDrag: () => false,
+    canSwipeRight: () => !!onToggleMark,
+    canSwipeLeft: () => false,
+    onHold,
+    onSwipeRight: (id) => onToggleMark(id),
+    onRefresh
+  });
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement(PullIndicator, { pull, refreshing }), /* @__PURE__ */ React.createElement("div", { ref: scrollRef, style: styles.list, "data-list": "all" }, sorted.map((s) => /* @__PURE__ */ React.createElement(SongRow, { key: s.id, song: s, viewId, onOpen, onHold })), sorted.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs yet."))));
 }
-function OriginalsView({ songs, onOpen, order, onReorderCommit }) {
+function OriginalsView({ songs, viewId, onOpen, order, onReorderCommit, onHold, onToggleMark, onRefresh, refreshing }) {
   const songsById = useMemo(() => Object.fromEntries(songs.map((s) => [s.id, s])), [songs]);
   const orderedIds = useMemo(() => {
     const tagged = new Set(songs.filter((s) => (s.tags || []).includes("Original")).map((s) => s.id));
@@ -4047,14 +4670,34 @@ function OriginalsView({ songs, onOpen, order, onReorderCommit }) {
   const localOrderRef = useRef(orderedIds);
   const draggingRef = useRef(null);
   const rowRefs = useRef({});
+  const scrollRef = useRef(null);
   const [activeDragId, setActiveDragId] = useState(null);
   const [editMode, setEditMode] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useCloseMenuOnOutsideClick(menuOpen, () => setMenuOpen(false));
+  useRememberScroll(scrollRef, "Originals");
   useEffect(() => {
     if (!draggingRef.current) {
       setLocalOrder(orderedIds);
       localOrderRef.current = orderedIds;
     }
   }, [orderedIds]);
+  const { pull } = useListGestures(scrollRef, {
+    disabled: editMode,
+    canDrag: () => true,
+    canSwipeRight: () => !!onToggleMark,
+    canSwipeLeft: () => false,
+    onHold,
+    onSwipeRight: (id) => onToggleMark(id),
+    onRefresh,
+    onDrop: (id, seq) => {
+      const prev = localOrderRef.current;
+      const next = seq.filter((it) => it.kind === "song").map((it) => it.id);
+      localOrderRef.current = next;
+      setLocalOrder(next);
+      onReorderCommit(next, prev, id);
+    }
+  });
   const setRowRef = (key) => (el) => {
     if (el) rowRefs.current[key] = el;
     else delete rowRefs.current[key];
@@ -4074,11 +4717,12 @@ function OriginalsView({ songs, onOpen, order, onReorderCommit }) {
     document.body.style.userSelect = "";
     window.removeEventListener("pointermove", handlePointerMove);
     window.removeEventListener("pointerup", handlePointerUp);
-    onReorderCommit(localOrderRef.current);
+    onReorderCommit(localOrderRef.current, orderedIds, null);
   }
   function startDrag(id) {
     return (e) => {
       e.preventDefault();
+      e.stopPropagation();
       draggingRef.current = { id };
       setActiveDragId("song:" + id);
       document.body.style.userSelect = "none";
@@ -4086,14 +4730,115 @@ function OriginalsView({ songs, onOpen, order, onReorderCommit }) {
       window.addEventListener("pointerup", handlePointerUp);
     };
   }
-  return /* @__PURE__ */ React.createElement("div", { style: styles.list }, localOrder.length > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sectionDivider }, /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, "Originals"), /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, localOrder.length), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setEditMode((v) => !v), style: styles.atomicMenuBtn, "aria-label": "Edit order" }, /* @__PURE__ */ React.createElement(Icon, { name: editMode ? "check" : "moreHorizontal", size: 16, color: "var(--dim)" })))), localOrder.map((id) => {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement(PullIndicator, { pull, refreshing }), /* @__PURE__ */ React.createElement("div", { ref: scrollRef, style: styles.list, "data-list": "originals" }, localOrder.length > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sectionDivider }, /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerLabel }, "Originals"), /* @__PURE__ */ React.createElement("span", { style: styles.sectionDividerCount }, localOrder.length), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setMenuOpen((v) => !v), style: styles.atomicMenuBtn, "aria-label": "Originals options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 16, color: "var(--dim)" })), menuOpen && /* @__PURE__ */ React.createElement("div", { style: styles.sectionMenu }, /* @__PURE__ */ React.createElement("button", { onClick: () => {
+    setEditMode((v) => !v);
+    setMenuOpen(false);
+  }, style: styles.sectionMenuItem }, editMode ? "Done editing order" : "Edit order")))), localOrder.map((id, i) => {
     const s = songsById[id];
     if (!s) return null;
-    return /* @__PURE__ */ React.createElement("div", { key: id, ref: setRowRef("song:" + id), style: { ...styles.dragRow, ...activeDragId === "song:" + id ? styles.dragging : {} } }, editMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(id), style: styles.dragHandle }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(id), style: styles.rowMain }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })));
-  }), localOrder.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs tagged as originals yet.")));
+    return /* @__PURE__ */ React.createElement(
+      SongRow,
+      {
+        key: id,
+        song: s,
+        viewId,
+        num: i + 1,
+        onOpen,
+        onHold: editMode ? null : onHold,
+        rowRef: setRowRef("song:" + id),
+        dragging: activeDragId === "song:" + id,
+        handle: editMode ? /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(id), style: styles.dragHandle, "data-grip": "" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 16, color: "var(--dim)" })) : null
+      }
+    );
+  }), localOrder.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs tagged as originals yet."))));
 }
-function SearchResultsList({ songs, onOpen }) {
-  return /* @__PURE__ */ React.createElement("div", { style: styles.list }, songs.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, onClick: () => onOpen(s.id), style: styles.row }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }))), songs.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs match your search.")));
+function SearchResultsList({ groups, songs, viewId, onOpen }) {
+  const gs = groups || [{ label: null, songs: songs || [] }];
+  const total = gs.reduce((n, g) => n + g.songs.length, 0);
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement("div", { style: styles.list, "data-list": "search" }, gs.map((g, gi) => g.songs.length === 0 ? null : /* @__PURE__ */ React.createElement(React.Fragment, { key: gi }, g.label && /* @__PURE__ */ React.createElement("div", { style: styles.searchGroupLabel }, g.label), g.songs.map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.dragRow }, /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(s.id), style: styles.rowMain }, s.marked && /* @__PURE__ */ React.createElement("span", { style: styles.markBadge }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, color: "var(--bg)" })), /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })), g.onAdd && /* @__PURE__ */ React.createElement("button", { onClick: () => g.onAdd(s.id), style: styles.nisAddBtn, "aria-label": "Add " + (s.title || "song") + " to the show" }, "Add"))))), total === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs match your search."))));
+}
+function AddSongsSheet({ setName, songs, viewId, onAdd, onCreate, onClose }) {
+  const [added, setAdded] = useState([]);
+  const [list] = useState(() => songs.slice());
+  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose, "data-add-sheet": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...styles.sheetTall }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, "Add to ", setName)), /* @__PURE__ */ React.createElement("div", { style: styles.sheetScroll }, /* @__PURE__ */ React.createElement("button", { style: styles.sheetCreateRow, onClick: () => onCreate(setName) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), list.map((s) => {
+    const done = added.includes(s.id);
+    return /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.sheetSongRow }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        style: { ...styles.nisAddBtn, ...done ? styles.addedBtn : {} },
+        disabled: done,
+        onClick: () => {
+          onAdd(s.id, setName);
+          setAdded((a) => [...a, s.id]);
+        }
+      },
+      done ? "\u2713 Added" : "Add"
+    ));
+  }), list.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sheetEmpty }, "Every song is already in this show.")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetDone, onClick: onClose }, added.length ? "Done \xB7 " + added.length + " added" : "Done")));
+}
+function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, onColor, onToggleMark, onMoveTo, onRemove, onAddToShow, onClose }) {
+  const cur = songDotValue(song, viewId);
+  const go = (fn) => () => {
+    onClose();
+    fn();
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose, "data-song-menu": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, song.title || "Untitled")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: go(onOpen) }, "Open song"), /* @__PURE__ */ React.createElement("div", { style: styles.sheetColors }, DOT_COLORS.map((c) => {
+    const on = (cur || null) === c.value;
+    return /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        key: c.id,
+        onClick: go(() => onColor(c.value)),
+        title: c.label,
+        "aria-label": "Status color: " + c.label,
+        style: {
+          ...styles.sheetSwatch,
+          background: c.value || "transparent",
+          border: c.value ? "2px solid " + (on ? "var(--text)" : "transparent") : "1.5px dashed " + (on ? "var(--text)" : "var(--dim)")
+        }
+      }
+    );
+  })), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: go(onToggleMark) }, song.marked ? "Unmark" : "Mark"), inShow && currentSet && (setNames || []).length > 1 && setNames.filter((n) => n !== currentSet).map((n) => /* @__PURE__ */ React.createElement("button", { key: n, style: styles.sheetItem, onClick: go(() => onMoveTo(n)) }, "Move to ", n)), inShow ? /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, ...styles.sheetItemRed }, onClick: go(onRemove) }, "Remove from show") : onAddToShow ? /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: go(onAddToShow) }, "Add to show") : null, /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, color: "var(--dim)" }, onClick: onClose }, "Cancel")));
+}
+const UNDO_TOAST_MS = 8e3;
+function UndoToast({ toast, onUndo, onDone }) {
+  const barRef = useRef(null);
+  useEffect(() => {
+    if (!toast) return void 0;
+    let left = UNDO_TOAST_MS, last = performance.now(), paused = false, raf = 0;
+    const down = () => {
+      paused = true;
+      last = performance.now();
+    };
+    const up = (e) => {
+      if (!e.touches || e.touches.length === 0) {
+        paused = false;
+        last = performance.now();
+      }
+    };
+    document.addEventListener("touchstart", down, { passive: true });
+    document.addEventListener("touchend", up, { passive: true });
+    document.addEventListener("touchcancel", up, { passive: true });
+    const tick = (now) => {
+      if (!paused) left -= now - last;
+      last = now;
+      if (barRef.current) barRef.current.style.width = Math.max(0, left / UNDO_TOAST_MS * 100) + "%";
+      if (left <= 0) {
+        onDone(toast.id);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("touchstart", down);
+      document.removeEventListener("touchend", up);
+      document.removeEventListener("touchcancel", up);
+    };
+  }, [toast && toast.id]);
+  if (!toast) return null;
+  return /* @__PURE__ */ React.createElement("div", { style: styles.undoToast, "data-undo-toast": "" }, /* @__PURE__ */ React.createElement("span", { style: styles.undoToastMsg }, toast.msg), /* @__PURE__ */ React.createElement("button", { style: styles.undoToastBtn, onClick: () => onUndo(toast) }, "Undo"), /* @__PURE__ */ React.createElement("div", { ref: barRef, style: styles.undoToastBar }));
 }
 function AutoGrowTextarea({ value, onChange, onBlur, style }) {
   const ref = useRef(null);
@@ -5742,6 +6487,8 @@ function fieldLabel(field) {
   if (field === "title") return "Title";
   if (field === "key") return "Key";
   if (field === "dotColor") return "Status dot";
+  if (/^dotColor_view\d$/.test(field)) return "Status dot";
+  if (field === "marked") return "Mark";
   if (field === "section") return "Set assignment";
   if (field === "tempo") return "Tempo";
   if (field === "timeSig") return "Time signature";
@@ -6167,12 +6914,12 @@ function SongDetail({
       },
       onTouchStart: handleSwipeStart
     },
-    /* @__PURE__ */ React.createElement("div", { style: styles.detailTopBar }, /* @__PURE__ */ React.createElement("div", { style: styles.backStack }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ React.createElement("span", null, "Setlist")), /* @__PURE__ */ React.createElement(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", flexShrink: 0, marginTop: 9 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song) } })), showDotPicker && /* @__PURE__ */ React.createElement("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ React.createElement(
+    /* @__PURE__ */ React.createElement("div", { style: styles.detailTopBar }, /* @__PURE__ */ React.createElement("div", { style: styles.backStack }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ React.createElement("span", null, "Setlist")), /* @__PURE__ */ React.createElement(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", flexShrink: 0, marginTop: 9 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song, viewProfiles && viewProfiles.activeViewId) } })), showDotPicker && /* @__PURE__ */ React.createElement("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ React.createElement(
       "button",
       {
         key: c.id,
         onClick: () => {
-          onChange({ dotColor: c.value });
+          onChange(viewProfiles && viewProfiles.activeViewId ? { [dotColorKey(viewProfiles.activeViewId)]: c.value } : { dotColor: c.value });
           setShowDotPicker(false);
         },
         style: { ...styles.dotSwatch, background: c.value || "transparent", border: c.value ? "1px solid rgba(0,0,0,0.2)" : "1px dashed var(--dim)" },
@@ -6624,13 +7371,14 @@ const rawStyles = {
   tabActive: { background: "var(--gold)", color: "var(--bg)", borderColor: "var(--gold)" },
   tabCount: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)" },
   searchRow: { display: "flex", alignItems: "center", gap: 8, margin: "2px 16px 12px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: "9px 12px" },
-  searchInput: { flex: 1, background: "transparent", border: "none", color: "var(--text)", fontSize: 16 },
+  searchInput: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontSize: 16, padding: "1px 2px" },
   clearBtn: { background: "none", border: "none", cursor: "pointer", padding: 2, display: "flex" },
-  list: { flex: 1, overflowY: "auto", padding: "0 16px 100px", display: "flex", flexDirection: "column", gap: 6 },
+  listWrap: { flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column" },
+  list: { flex: 1, overflowY: "auto", padding: "0 16px 100px", display: "flex", flexDirection: "column", gap: 4 },
   emptyState: { textAlign: "center", color: "var(--dim)", fontSize: 13.5, padding: "60px 20px", display: "flex", flexDirection: "column", alignItems: "center" },
   row: { display: "flex", alignItems: "center", gap: 12, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "13px 14px", cursor: "pointer", textAlign: "left", width: "100%" },
-  dragRow: { display: "flex", alignItems: "center", gap: 4, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "5px 8px 5px 4px" },
-  rowMain: { flex: 1, display: "flex", alignItems: "center", gap: 12, background: "transparent", border: "none", cursor: "pointer", textAlign: "left", padding: "9px 6px" },
+  dragRow: { position: "relative", display: "flex", alignItems: "center", gap: 4, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "0 8px 0 4px", flexShrink: 0 },
+  rowMain: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 12, background: "transparent", border: "none", cursor: "pointer", textAlign: "left", padding: "6px 6px", color: "var(--text)" },
   dragHandle: { padding: "4px 6px", touchAction: "none", cursor: "grab", display: "flex", alignItems: "center", flexShrink: 0 },
   songNum: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", minWidth: 18, textAlign: "right", flexShrink: 0 },
   dot: { width: 9, height: 9, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 6px currentColor" },
@@ -6642,10 +7390,12 @@ const rawStyles = {
   nisAddBtn: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--gold)", background: "none", border: "1px solid rgba(227,168,59,0.45)", borderRadius: 7, padding: "6px 12px", cursor: "pointer", flexShrink: 0, marginRight: 6 },
   slRemoveBtn: { background: "none", border: "none", cursor: "pointer", padding: "4px 8px", display: "flex", alignItems: "center", flexShrink: 0 },
   slBar: { margin: "0 0 10px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 11, overflow: "hidden", flexShrink: 0 },
-  slBarRow: { display: "flex", alignItems: "flex-start", gap: 9, width: "100%", background: "none", border: "none", cursor: "pointer", padding: "11px 12px", textAlign: "left" },
-  slBarCaretWrap: { flexShrink: 0, display: "flex", marginTop: 3 },
-  slBarName: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, fontSize: 16.5, color: "var(--text)", letterSpacing: "0.01em", lineHeight: 1.24, whiteSpace: "normal", overflowWrap: "break-word", paddingTop: 2 },
-  slBarDate: { fontFamily: "var(--mono)", fontWeight: 700, fontSize: 12, letterSpacing: "0.02em", color: "var(--gold)", flexShrink: 0, whiteSpace: "nowrap", marginTop: 3 },
+  slBarRow: { display: "flex", alignItems: "center", gap: 2, width: "100%", paddingRight: 8 },
+  slBarNameBtn: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 9, background: "none", border: "none", cursor: "pointer", padding: "11px 4px 11px 12px", textAlign: "left" },
+  slBarInfoBtn: { display: "flex", padding: 6, background: "none", border: "none", cursor: "pointer", flexShrink: 0 },
+  slBarCaretWrap: { flexShrink: 0, display: "flex" },
+  slBarName: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, fontSize: 20.5, color: "var(--text)", letterSpacing: "0.01em", lineHeight: 1.24, whiteSpace: "normal", overflowWrap: "break-word", paddingTop: 2 },
+  slBarDate: { fontFamily: "var(--mono)", fontWeight: 700, fontSize: 12, letterSpacing: "0.02em", color: "var(--gold)", flexShrink: 0, whiteSpace: "nowrap" },
   slBarPanel: { borderTop: "1px solid var(--line)", padding: "13px 13px 14px", display: "flex", flexDirection: "column", gap: 12 },
   slStatBar: { display: "flex", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", background: "var(--surface-raised)" },
   slStatCell: { flex: 1, textAlign: "center", padding: "8px 4px 7px", borderRight: "1px solid var(--line)", minWidth: 0 },
@@ -6688,6 +7438,65 @@ const rawStyles = {
   sectionDividerLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--gold)", flex: 1 },
   sectionDividerCount: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)" },
   toast: { position: "absolute", bottom: 84, left: "50%", transform: "translateX(-50%)", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: "8px 18px", fontFamily: "var(--body)", fontSize: 14, color: "var(--text)", boxShadow: "0 4px 14px rgba(0,0,0,0.4)", zIndex: 100, whiteSpace: "nowrap" },
+  // ---- 2.1.0 overview ----
+  topBar: { display: "flex", alignItems: "center", gap: 8, padding: "18px 16px 8px", flexShrink: 0 },
+  burgerBtn: { width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginLeft: -6, position: "relative", background: "none", border: "none", cursor: "pointer", padding: 0 },
+  burgerDot: { position: "absolute", top: 3, right: 1, width: 8, height: 8, borderRadius: "50%", background: "var(--gold)" },
+  searchField: { flex: 1, display: "flex", alignItems: "center", gap: 8, height: 36, padding: "0 10px 0 12px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, minWidth: 0 },
+  searchStatus: { fontFamily: "var(--body)", fontSize: 11, fontWeight: 600, letterSpacing: 0.3, whiteSpace: "nowrap", flexShrink: 0, cursor: "pointer", WebkitTapHighlightColor: "transparent" },
+  utabs: { display: "flex", margin: "0 16px 12px", borderBottom: "1px solid var(--line)", flexShrink: 0 },
+  utab: { flex: "1 1 auto", display: "flex", justifyContent: "center", alignItems: "baseline", gap: 5, padding: "6px 0 8px", color: "var(--dim)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16.5, letterSpacing: 0.4, whiteSpace: "nowrap", marginBottom: -1, background: "none", borderTop: "none", borderLeft: "none", borderRight: "none", borderBottom: "2px solid transparent", cursor: "pointer" },
+  utabActive: { color: "var(--gold)", borderBottom: "2px solid var(--gold)" },
+  utabCount: { fontFamily: "var(--mono)", fontWeight: 500, fontSize: 10.5 },
+  swipeWrap: { position: "relative", borderRadius: 12, overflow: "hidden", flexShrink: 0 },
+  swipeUnderL: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "flex-start", gap: 6, paddingLeft: 18, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0, borderRadius: 12 },
+  swipeUnderR: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", paddingRight: 18, background: "#c4453a", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", opacity: 0, borderRadius: 12 },
+  songNumMarked: { background: "var(--gold)", color: "var(--bg)", fontWeight: 700, borderRadius: 9, boxShadow: "0 0 0 3px var(--gold)", textAlign: "center" },
+  markBadge: { display: "flex", alignItems: "center", justifyContent: "center", minWidth: 22, height: 18, borderRadius: 9, background: "var(--gold)", flexShrink: 0 },
+  rowSelected: { borderColor: "var(--gold)", background: "rgba(227,168,59,0.08)" },
+  selectCheck: { width: 20, height: 20, borderRadius: "50%", border: "1.5px solid var(--dim)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  selectCheckOn: { background: "var(--gold)", border: "1.5px solid var(--gold)" },
+  addSongRow: { display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "1.5px dashed var(--line)", borderRadius: 12, minHeight: 44.5, color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, letterSpacing: "0.05em", textTransform: "uppercase", background: "none", cursor: "pointer", flexShrink: 0, width: "100%" },
+  pullIndicator: { position: "absolute", top: 4, left: 0, right: 0, display: "flex", justifyContent: "center", alignItems: "center", gap: 6, color: "var(--dim)", fontSize: 12, fontFamily: "var(--body)", zIndex: 3, pointerEvents: "none" },
+  searchGroupLabel: { padding: "12px 6px 6px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--gold)" },
+  selectBar: { position: "absolute", left: 12, right: 12, bottom: 16, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 14, padding: "10px 12px 12px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 30, display: "flex", flexDirection: "column", gap: 10 },
+  selectBarTop: { display: "flex", alignItems: "center", justifyContent: "space-between" },
+  selectBarCount: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, color: "var(--text)" },
+  selectBarDone: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 15, cursor: "pointer", padding: "4px 2px" },
+  selectBarActions: { display: "flex", flexWrap: "wrap", gap: 8 },
+  selectBarBtn: { flex: "1 1 auto", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 9, padding: "10px 10px", color: "var(--text)", fontSize: 14, fontFamily: "var(--body)", fontWeight: 500, cursor: "pointer" },
+  selectBarBtnRed: { color: "#e0675b" },
+  sidebarShade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.6)", zIndex: 60 },
+  sidebar: { position: "absolute", top: 0, bottom: 0, left: 0, width: 310, maxWidth: "85%", background: "var(--surface)", borderRight: "1px solid var(--line)", zIndex: 61, padding: "18px 0 0", display: "flex", flexDirection: "column", boxShadow: "12px 0 30px rgba(0,0,0,0.5)" },
+  sidebarTop: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 16px 14px", borderBottom: "1px solid var(--line)", flexShrink: 0 },
+  sidebarClose: { background: "none", border: "none", padding: 6, margin: -6, cursor: "pointer", display: "flex" },
+  sidebarScroll: { flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", paddingBottom: 34 },
+  sidebarSec: { padding: "12px 16px 4px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--dim)" },
+  sidebarView: { margin: "0 16px 6px", background: "var(--surface-raised)", border: "1px solid rgba(227,168,59,0.45)", borderRadius: 8, padding: "8px 10px", color: "var(--gold)", fontSize: 16, fontFamily: "var(--display)" },
+  sidebarItem: { display: "flex", alignItems: "center", gap: 14, minHeight: 46, padding: "0 18px", color: "var(--text)", fontSize: 15.5, fontFamily: "var(--body)", background: "none", border: "none", textAlign: "left", cursor: "pointer", width: "100%", flexShrink: 0 },
+  sidebarBadge: { marginLeft: "auto", background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 11, borderRadius: 9, padding: "1px 7px" },
+  sidebarCount: { marginLeft: "auto", fontFamily: "var(--mono)", fontSize: 12, color: "var(--dim)" },
+  sidebarSep: { height: 1, background: "var(--line)", margin: "8px 0", flexShrink: 0 },
+  sidebarVersion: { marginTop: "auto", textAlign: "center", fontFamily: "var(--mono)", fontSize: 10, color: "var(--dim)", paddingTop: 8 },
+  sheetShade: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.55)", zIndex: 70, display: "flex", flexDirection: "column", justifyContent: "flex-end" },
+  sheet: { background: "var(--surface)", borderTop: "1px solid var(--line)", borderRadius: "16px 16px 0 0", padding: "10px 12px 18px", display: "flex", flexDirection: "column", maxHeight: "85%" },
+  sheetTall: { height: "80%" },
+  sheetHead: { padding: "6px 8px 8px", flexShrink: 0 },
+  sheetTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 20.5, color: "var(--text)" },
+  sheetItem: { display: "block", width: "100%", textAlign: "left", background: "none", border: "none", boxShadow: "inset 0 1px 0 var(--line)", color: "var(--text)", fontSize: 16, fontFamily: "var(--body)", padding: "13px 8px", cursor: "pointer", flexShrink: 0 },
+  sheetItemRed: { color: "#e0675b" },
+  sheetColors: { display: "flex", gap: 14, padding: "12px 8px", boxShadow: "inset 0 1px 0 var(--line)", flexShrink: 0 },
+  sheetSwatch: { width: 26, height: 26, borderRadius: "50%", cursor: "pointer", padding: 0, flexShrink: 0 },
+  sheetScroll: { flex: 1, overflowY: "auto", minHeight: 0 },
+  sheetCreateRow: { display: "flex", alignItems: "center", gap: 8, width: "100%", minHeight: 44.5, padding: "0 8px", background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, letterSpacing: "0.05em", textTransform: "uppercase", cursor: "pointer" },
+  sheetSongRow: { display: "flex", alignItems: "center", gap: 12, padding: "6px 8px", minHeight: 44.5, boxShadow: "inset 0 1px 0 var(--line)" },
+  addedBtn: { color: "var(--ready)", border: "1px solid rgba(79,174,122,0.45)" },
+  sheetEmpty: { color: "var(--dim)", textAlign: "center", padding: "30px 10px", fontSize: 13.5 },
+  sheetDone: { marginTop: 10, background: "var(--gold)", color: "var(--bg)", border: "none", borderRadius: 10, padding: "12px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, cursor: "pointer", flexShrink: 0 },
+  undoToast: { position: "absolute", left: 16, right: 16, bottom: 24, display: "flex", alignItems: "center", gap: 12, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 80, fontSize: 14.5, overflow: "hidden", animation: "slToastIn .2s ease" },
+  undoToastMsg: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" },
+  undoToastBtn: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 15, padding: "4px 2px", cursor: "pointer" },
+  undoToastBar: { position: "absolute", left: 0, bottom: 0, height: 2, background: "var(--gold)", width: "100%" },
   fab: { position: "absolute", right: 18, bottom: 22, width: 52, height: 52, borderRadius: "50%", background: "var(--gold)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 6px 18px rgba(227,168,59,0.35)" },
   detailWrap: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", touchAction: "pan-y" },
   detailTopBar: { display: "flex", alignItems: "flex-start", gap: 6, padding: "12px 12px 10px", borderBottom: "1px solid var(--line)", position: "relative" },
