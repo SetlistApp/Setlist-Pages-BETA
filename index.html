@@ -700,7 +700,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta17";
+const APP_VERSION = "2.1.0-beta18";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3812,7 +3812,8 @@ function App() {
       onMove: wsMove,
       onResize: wsResize,
       onSetup: wsSetupSpots,
-      onNotice: showToast
+      onNotice: showToast,
+      onToggleMark: toggleMark
     }
   ) : activeTab === "Setlist" ? /* @__PURE__ */ React.createElement(
     SetlistView,
@@ -5058,12 +5059,71 @@ function useListGestures(scrollRef, cfgIn) {
         if (w.isConnected) resetWrap(w);
       }, 180);
     }
+    let lastTouch = 0;
+    const noteTouch = () => {
+      lastTouch = Date.now();
+    };
+    let swallowClick = false;
+    function mouseEv(e, type) {
+      const pt = { identifier: "mouse", clientX: e.clientX, clientY: e.clientY, target: e.target };
+      const list = type === "touchend" ? [] : [pt];
+      return {
+        type,
+        target: e.target,
+        touches: list,
+        changedTouches: [pt],
+        cancelable: true,
+        preventDefault: () => {
+          if (type !== "touchstart") swallowClick = true;
+        }
+      };
+    }
+    function onMouseDown(e) {
+      if (e.button !== 0 || Date.now() - lastTouch < 1e3) return;
+      if (e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']")) return;
+      swallowClick = false;
+      onStart(mouseEv(e, "touchstart"));
+      if (!g) return;
+      window.addEventListener("mousemove", onMouseMove, true);
+      window.addEventListener("mouseup", onMouseUp, true);
+    }
+    function onMouseMove(e) {
+      if (!g || g.tid !== "mouse") {
+        stopMouse();
+        return;
+      }
+      onMove(mouseEv(e, "touchmove"));
+    }
+    function onMouseUp(e) {
+      stopMouse();
+      if (!g || g.tid !== "mouse") return;
+      const mode = g.mode;
+      if (mode !== "pending") swallowClick = true;
+      onEnd(mouseEv(e, "touchend"));
+    }
+    function stopMouse() {
+      window.removeEventListener("mousemove", onMouseMove, true);
+      window.removeEventListener("mouseup", onMouseUp, true);
+    }
+    function onClickCapture(e) {
+      if (!swallowClick) return;
+      swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    el.addEventListener("touchstart", noteTouch, { passive: true, capture: true });
     el.addEventListener("touchstart", onStart, { passive: false });
     el.addEventListener("touchmove", onMove, { passive: false });
     el.addEventListener("touchend", onEnd, { passive: false });
     el.addEventListener("touchcancel", onEnd, { passive: false });
+    el.addEventListener("mousedown", onMouseDown);
+    el.addEventListener("click", onClickCapture, true);
     return () => {
       cancel();
+      stopMouse();
+      el.removeEventListener("touchstart", noteTouch, { capture: true });
+      el.removeEventListener("mousedown", onMouseDown);
+      el.removeEventListener("click", onClickCapture, true);
       el.removeEventListener("touchstart", onStart);
       el.removeEventListener("touchmove", onMove);
       el.removeEventListener("touchend", onEnd);
@@ -5388,7 +5448,7 @@ function WsSetup({ names, onSetup, compact }) {
   };
   return /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupCol : styles.wsSetup, "data-ws-setup": "" }, /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupColTitle : styles.wsSetupTitle }, compact ? "How many songs?" : "How many songs in each set?"), names.map((n) => /* @__PURE__ */ React.createElement("div", { key: n, style: compact ? styles.wsSetupColRow : styles.wsSetupRow }, !compact && /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, n), /* @__PURE__ */ React.createElement(WsCount, { value: val(n), live: true, big: !compact, label: n, onSet: (v) => setCounts((c) => ({ ...c, [n]: wsClampSpots(v) })) }))), /* @__PURE__ */ React.createElement("button", { style: compact ? { ...styles.wsSetupBtn, ...styles.wsSetupBtnSmall } : styles.wsSetupBtn, onClick: go, "data-ws-setup-go": "" }, "Add songs"));
 }
-function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice }) {
+function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice, onToggleMark }) {
   const U = UI_SCALE;
   const HEAD = 30 * U;
   const ADD_H = 24 * U;
@@ -5454,6 +5514,9 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
   function underOf(info) {
     return info && info.el.querySelector("[data-ws-under]");
   }
+  function markUnderOf(info) {
+    return info && info.el.querySelector("[data-ws-under-l]");
+  }
   function endGesture(keepOpen) {
     const st = g.current;
     if (!st) return;
@@ -5469,6 +5532,10 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       u.style.opacity = keepOpen ? "1" : "0";
       u.style.filter = "none";
     }
+    const m = markUnderOf(st.info);
+    if (m && st.mode === "mark") setTimeout(() => {
+      m.style.opacity = "0";
+    }, 180);
     g.current = null;
   }
   function closeHoldMenu(st) {
@@ -5587,6 +5654,21 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       if (Math.hypot(dx, dy) >= 8 * U) startDrag(st);
       return;
     }
+    if (st.mode === "mark") {
+      const off = Math.max(0, dx);
+      st.off = off;
+      const row = rowOf(st.info);
+      if (row) {
+        row.style.transition = "none";
+        row.style.transform = "translateX(" + off + "px)";
+      }
+      const m = markUnderOf(st.info);
+      if (m) {
+        m.style.opacity = off > 0 ? "1" : "0";
+        m.style.filter = off > st.info.el.offsetWidth * SWIPE_COMMIT ? "none" : "saturate(.5) brightness(.8)";
+      }
+      return;
+    }
     if (st.mode === "swipe") {
       let off = Math.min(0, (st.startOpen ? -SWIPE_OPEN : 0) + dx);
       if (off < -SWIPE_OPEN) off = -SWIPE_OPEN + (off + SWIPE_OPEN) * 0.3;
@@ -5613,6 +5695,9 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
         st.mode = "swipe";
         st.startOpen = isOpen;
         if (live.current.openKey && !isOpen) setOpenKey(null);
+      } else if (st.info && st.info.id && dx > 0 && onToggleMark) {
+        st.mode = "mark";
+        if (live.current.openKey) setOpenKey(null);
       } else st.mode = "page";
     } else st.mode = "scroll";
   }
@@ -5635,6 +5720,12 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     if (st.mode === "held") {
       endGesture();
       wsSwallowNextClick();
+      return;
+    }
+    if (st.mode === "mark") {
+      const past = (st.off || 0) > info.el.offsetWidth * SWIPE_COMMIT;
+      endGesture();
+      if (past) onToggleMark(info.id);
       return;
     }
     if (st.mode === "swipe") {
@@ -5721,7 +5812,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             }
           },
           "Remove"
-        )), /* @__PURE__ */ React.createElement(
+        )), s && /* @__PURE__ */ React.createElement("div", { "data-ws-under-l": "", style: styles.wsUnderL }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13, color: "var(--bg)" }), s.marked ? "Unmark" : "Mark"), /* @__PURE__ */ React.createElement(
           "div",
           {
             "data-ws-row": "",
@@ -5732,7 +5823,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
               ...lifted ? { opacity: 0.3 } : null
             }
           },
-          /* @__PURE__ */ React.createElement("span", { style: styles.wsNum }, i + 1),
+          /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsNum, ...s && s.marked ? styles.wsNumMarked : null }, "data-marked": s && s.marked ? "" : void 0 }, i + 1),
           s ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(
             "span",
             {
@@ -8600,6 +8691,8 @@ const rawStyles = {
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
   wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   wsUnder: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 7, opacity: 0 },
+  wsUnderL: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, paddingLeft: 12, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", borderRadius: 7, opacity: 0 },
+  wsNumMarked: { background: "var(--gold)", color: "var(--bg)", fontWeight: 700, borderRadius: 6, boxShadow: "0 0 0 2px var(--gold)", textAlign: "center" },
   wsUnderBtn: { background: "none", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
   wsGhostEmpty: { background: "var(--bg)", border: "1px dashed var(--gold)" },
   wsGhost: { position: "absolute", left: 0, top: 0, zIndex: 20, pointerEvents: "none", alignItems: "center", gap: 5, padding: "0 6px", background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 7, boxShadow: "0 10px 28px rgba(0,0,0,0.6)" },
