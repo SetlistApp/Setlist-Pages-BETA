@@ -700,7 +700,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.1.0.1-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -8691,7 +8691,7 @@ const rawStyles = {
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
   wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   wsUnder: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 7, opacity: 0 },
-  wsUnderL: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, paddingLeft: 12, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", borderRadius: 7, opacity: 0 },
+  wsUnderL: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, paddingLeft: 12, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", borderRadius: 7, opacity: 0, pointerEvents: "none" },
   wsNumMarked: { background: "var(--gold)", color: "var(--bg)", fontWeight: 700, borderRadius: 6, boxShadow: "0 0 0 2px var(--gold)", textAlign: "center" },
   wsUnderBtn: { background: "none", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
   wsGhostEmpty: { background: "var(--bg)", border: "1px dashed var(--gold)" },
