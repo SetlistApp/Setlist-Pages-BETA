@@ -691,7 +691,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta6";
+const APP_VERSION = "2.1.0-beta7";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3393,7 +3393,7 @@ function App() {
     const L = layoutsOf(sl);
     if (!L[from.set] || from.index >= L[from.set].length) return;
     const id = L[from.set][from.index];
-    const what = id ? songTitleOf(id) : "empty spot";
+    const what = id ? songTitleOf(id) : "empty song";
     wsCommit(spotMove(L, from, to), "Moved " + what + " to " + spotLabel(to.set, spotMoveIndex(from, to)));
   }
   function wsPosOf(L, id) {
@@ -3418,7 +3418,7 @@ function App() {
     if (!sl) return;
     const L = layoutsOf(sl);
     if (!L[set] || L[set][index] !== null) return;
-    wsCommit({ [set]: spotRemoveAt(L[set], index) }, "Removed empty spot " + spotLabel(set, index));
+    wsCommit({ [set]: spotRemoveAt(L[set], index) }, "Removed empty song " + spotLabel(set, index));
   }
   function wsSetupSpots(counts) {
     const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
@@ -3430,7 +3430,7 @@ function App() {
     });
     const names = Object.keys(next);
     if (!names.length) return;
-    wsCommit(next, names.length === 1 ? names[0] + ": " + next[names[0]].length + " spots" : "Added spots: " + names.map((n) => next[n].length).join(" + "));
+    wsCommit(next, names.length === 1 ? names[0] + ": " + next[names[0]].length + " songs" : "Added songs: " + names.map((n) => next[n].length).join(" + "));
   }
   function wsResize(set, n) {
     const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
@@ -4355,6 +4355,8 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
   const alreadyDefault = !!(setlist && defaultSetlistId && setlist.id === defaultSetlistId);
   const [isDefault, setIsDefault] = useState(alreadyDefault);
   const isNew = mode === "new";
+  const [confirmDel, setConfirmDel] = useState(false);
+  const showName = setlist && (setlist.venue || setlist.name) || "this show";
   const stepCount = (d) => setSetCount((n) => Math.max(1, Math.min(6, n + d)));
   const stepBreak = (d) => setBreakMin((n) => Math.max(0, Math.min(120, n + d)));
   return /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 360, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ React.createElement(ShowStats, { ...stats }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ React.createElement("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ React.createElement("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ React.createElement("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && hasCurrent && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ React.createElement("div", { style: styles.slStartRow }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ React.createElement("div", { style: styles.slToggleRow }, /* @__PURE__ */ React.createElement("div", { style: styles.slToggleTitle }, /* @__PURE__ */ React.createElement(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ React.createElement(
@@ -4367,7 +4369,7 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
       "aria-label": "Default show for the band"
     },
     /* @__PURE__ */ React.createElement("span", { style: { ...styles.slToggleKnob, ...isDefault ? styles.slToggleKnobOn : {} } })
-  )), /* @__PURE__ */ React.createElement("div", { style: styles.slFormActions }, /* @__PURE__ */ React.createElement(
+  )), confirmDel ? /* @__PURE__ */ React.createElement("div", { style: styles.slDeleteConfirm, "data-show-delete-confirm": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slDeleteConfirmTitle }, "Delete ", showName, "?"), /* @__PURE__ */ React.createElement("div", { style: styles.slDeleteConfirmText }, "Its sets and song order are gone for everyone. The songs stay in the app."), /* @__PURE__ */ React.createElement("button", { style: styles.slDeleteConfirmBtn, onClick: onDelete }, "Delete show"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%" }, onClick: () => setConfirmDel(false) }, "Keep it")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.slFormActions }, /* @__PURE__ */ React.createElement(
     "button",
     {
       style: styles.modalConfirm,
@@ -4379,10 +4381,10 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
     {
       style: { ...styles.modalCancel, color: canDelete ? "var(--needs)" : "var(--dim)", borderColor: "var(--line)" },
       disabled: !canDelete,
-      onClick: onDelete
+      onClick: () => setConfirmDel(true)
     },
     "Delete"
-  )), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%" }, onClick: onClose }, "Cancel")));
+  )), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%" }, onClick: onClose }, "Cancel"))));
 }
 const HOLD_MS = 450;
 const TOUCH_SLOP = 8;
@@ -5093,12 +5095,12 @@ function WsCount({ value, onSet, live, big, label }) {
     if (Number.isFinite(n) && n !== value) onSet(n);
   };
   const step = big ? { ...styles.wsStep, ...styles.wsStepBig } : styles.wsStep;
-  return /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value - 1), "aria-label": "One less spot" + (label ? " in " + label : "") }, "\u2212"), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value - 1), "aria-label": "One less song" + (label ? " in " + label : "") }, "\u2212"), /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "text",
       inputMode: "numeric",
-      "aria-label": "Number of spots" + (label ? " in " + label : ""),
+      "aria-label": "Number of songs" + (label ? " in " + label : ""),
       "data-ws-count": label || "",
       value: draft != null ? draft : String(value),
       onFocus: (e) => {
@@ -5120,7 +5122,7 @@ function WsCount({ value, onSet, live, big, label }) {
       },
       style: big ? { ...styles.wsCountInput, ...styles.wsCountInputBig } : styles.wsCountInput
     }
-  ), /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value + 1), "aria-label": "One more spot" + (label ? " in " + label : "") }, "+"));
+  ), /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value + 1), "aria-label": "One more song" + (label ? " in " + label : "") }, "+"));
 }
 const WS_SETUP_DEFAULT = 12;
 const wsClampSpots = (n) => Math.max(1, Math.min(MAX_SPOTS, Math.round(Number(n) || 0)));
@@ -5134,7 +5136,7 @@ function WsSetup({ names, onSetup, compact }) {
     });
     onSetup(out);
   };
-  return /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupCol : styles.wsSetup, "data-ws-setup": "" }, /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupColTitle : styles.wsSetupTitle }, compact ? "How many spots?" : "How many spots in each set?"), names.map((n) => /* @__PURE__ */ React.createElement("div", { key: n, style: compact ? styles.wsSetupColRow : styles.wsSetupRow }, !compact && /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, n), /* @__PURE__ */ React.createElement(WsCount, { value: val(n), live: true, big: !compact, label: n, onSet: (v) => setCounts((c) => ({ ...c, [n]: wsClampSpots(v) })) }))), /* @__PURE__ */ React.createElement("button", { style: compact ? { ...styles.wsSetupBtn, ...styles.wsSetupBtnSmall } : styles.wsSetupBtn, onClick: go, "data-ws-setup-go": "" }, "Add spots"));
+  return /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupCol : styles.wsSetup, "data-ws-setup": "" }, /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupColTitle : styles.wsSetupTitle }, compact ? "How many songs?" : "How many songs in each set?"), names.map((n) => /* @__PURE__ */ React.createElement("div", { key: n, style: compact ? styles.wsSetupColRow : styles.wsSetupRow }, !compact && /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, n), /* @__PURE__ */ React.createElement(WsCount, { value: val(n), live: true, big: !compact, label: n, onSet: (v) => setCounts((c) => ({ ...c, [n]: wsClampSpots(v) })) }))), /* @__PURE__ */ React.createElement("button", { style: compact ? { ...styles.wsSetupBtn, ...styles.wsSetupBtnSmall } : styles.wsSetupBtn, onClick: go, "data-ws-setup-go": "" }, "Add songs"));
 }
 function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice }) {
   const U = UI_SCALE;
@@ -5488,7 +5490,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
               style: fit.lc === 1 ? { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } : { ...styles.wsTitle, fontSize: fit.fs, WebkitLineClamp: fit.lc }
             },
             s.title || "Untitled"
-          )) : /* @__PURE__ */ React.createElement("span", { style: styles.wsLine })
+          )) : null
         ));
       }), L.length > 0 && /* @__PURE__ */ React.createElement(
         "button",
@@ -5496,13 +5498,13 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
           "data-ws-add": "",
           style: { ...styles.wsAddRow, height: ADD_H, marginTop: 3 * U - fit.gap },
           onClick: () => {
-            if (!onResize(name, L.length + 1)) onNotice("A set can have up to " + MAX_SPOTS + " spots");
+            if (!onResize(name, L.length + 1)) onNotice("A set can have up to " + MAX_SPOTS + " songs");
           }
         },
-        "+ Add spot"
+        "+ Add song"
       )));
     })
-  ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : drag ? /* @__PURE__ */ React.createElement("span", { style: styles.wsLine }) : null), gapMenu && /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Spot ", gapMenu.index + 1), /* @__PURE__ */ React.createElement("div", { style: styles.wsSheetSub }, "Empty spot")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: () => {
+  ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : null), gapMenu && /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Song ", gapMenu.index + 1), /* @__PURE__ */ React.createElement("div", { style: styles.wsSheetSub }, "Empty")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: () => {
     const t = gapMenu;
     setGapMenu(null);
     openSearch(t);
@@ -5510,7 +5512,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     const t = gapMenu;
     setGapMenu(null);
     onRemoveSpot(t.set, t.index);
-  } }, "Remove this spot"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, color: "var(--dim)" }, onClick: () => setGapMenu(null) }, "Cancel"))), sheetFor && /* @__PURE__ */ React.createElement(
+  } }, "Remove this song"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, color: "var(--dim)" }, onClick: () => setGapMenu(null) }, "Cancel"))), sheetFor && /* @__PURE__ */ React.createElement(
     WholeShowSearchSheet,
     {
       target: sheetFor,
@@ -5548,7 +5550,7 @@ function WholeShowSearchSheet({ target, layouts, setNames, songs, viewId, onPick
     if (nt) onTarget(nt);
     else onClose();
   }
-  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose, "data-ws-sheet": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...styles.sheetTall }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetHead, display: "flex", alignItems: "baseline", gap: 10 * UI_SCALE } }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, target.set, " \xB7 Spot ", target.index + 1), /* @__PURE__ */ React.createElement("span", { style: styles.wsSheetSub }, empty, " empty in ", target.set)), /* @__PURE__ */ React.createElement("div", { style: styles.wsSearchBox }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)" }), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose, "data-ws-sheet": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...styles.sheetTall }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetHead, display: "flex", alignItems: "baseline", gap: 10 * UI_SCALE } }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, target.set, " \xB7 Song ", target.index + 1), /* @__PURE__ */ React.createElement("span", { style: styles.wsSheetSub }, empty, " empty in ", target.set)), /* @__PURE__ */ React.createElement("div", { style: styles.wsSearchBox }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)" }), /* @__PURE__ */ React.createElement(
     "input",
     {
       "data-ws-search": "",
@@ -5628,8 +5630,59 @@ function UndoToast({ toast, onUndo, onDone }) {
       document.removeEventListener("touchcancel", up);
     };
   }, [toast && toast.id]);
+  const drag = useRef(null);
+  const boxRef = useRef(null);
+  function onPointerDown(e) {
+    if (e.target.closest && e.target.closest("button")) return;
+    drag.current = { id: e.pointerId, x0: e.clientX, dx: 0 };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (_) {
+    }
+  }
+  function onPointerMove(e) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id || !boxRef.current) return;
+    d.dx = e.clientX - d.x0;
+    boxRef.current.style.transition = "none";
+    boxRef.current.style.transform = "translateX(" + d.dx + "px)";
+    boxRef.current.style.opacity = String(Math.max(0.2, 1 - Math.abs(d.dx) / 200));
+  }
+  function onPointerUp(e) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id) return;
+    drag.current = null;
+    const el = boxRef.current;
+    if (!el) return;
+    el.style.transition = "transform .18s ease, opacity .18s ease";
+    if (Math.abs(d.dx) > 60 * UI_SCALE) {
+      el.style.transform = "translateX(" + (d.dx > 0 ? 1 : -1) * (el.offsetWidth + 40) + "px)";
+      el.style.opacity = "0";
+      const id = toast.id;
+      setTimeout(() => onDone(id), 180);
+    } else {
+      el.style.transform = "";
+      el.style.opacity = "";
+    }
+  }
   if (!toast) return null;
-  return /* @__PURE__ */ React.createElement("div", { style: styles.undoToast, "data-undo-toast": "" }, /* @__PURE__ */ React.createElement("span", { style: styles.undoToastMsg }, toast.msg), /* @__PURE__ */ React.createElement("button", { style: styles.undoToastBtn, onClick: () => onUndo(toast) }, "Undo"), /* @__PURE__ */ React.createElement("div", { ref: barRef, style: styles.undoToastBar }));
+  return /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      key: toast.id,
+      ref: boxRef,
+      style: styles.undoToast,
+      "data-undo-toast": "",
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onPointerCancel: onPointerUp
+    },
+    /* @__PURE__ */ React.createElement("span", { style: styles.undoToastMsg }, toast.msg),
+    /* @__PURE__ */ React.createElement("button", { style: styles.undoToastBtn, onClick: () => onUndo(toast) }, "Undo"),
+    /* @__PURE__ */ React.createElement("button", { style: { ...styles.undoToastBtn, color: "var(--text)" }, onClick: () => onDone(toast.id) }, "OK"),
+    /* @__PURE__ */ React.createElement("div", { ref: barRef, style: styles.undoToastBar })
+  );
 }
 function AutoGrowTextarea({ value, onChange, onBlur, style }) {
   const ref = useRef(null);
@@ -8285,7 +8338,6 @@ const rawStyles = {
   wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
   wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
-  wsLine: { flex: 1, height: 1, background: "var(--line)", margin: "0 4px 0 2px" },
   wsUnder: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 7, opacity: 0 },
   wsUnderBtn: { background: "none", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
   wsGhostEmpty: { background: "var(--bg)", border: "1px dashed var(--gold)" },
@@ -8311,7 +8363,7 @@ const rawStyles = {
   slBarToggleOn: { background: "rgba(227,168,59,0.14)", borderRadius: 8 },
   sheetEmpty: { color: "var(--dim)", textAlign: "center", padding: "30px 10px", fontSize: 13.5 },
   sheetDone: { marginTop: 10, background: "var(--gold)", color: "var(--bg)", border: "none", borderRadius: 10, padding: "12px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, cursor: "pointer", flexShrink: 0 },
-  undoToast: { position: "absolute", left: 16, right: 16, bottom: 24, display: "flex", alignItems: "center", gap: 12, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 80, fontSize: 14.5, overflow: "hidden", animation: "slToastIn .2s ease" },
+  undoToast: { position: "absolute", left: 16, right: 16, bottom: 24, display: "flex", alignItems: "center", gap: 12, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 80, fontSize: 14.5, overflow: "hidden", animation: "slToastIn .2s ease", touchAction: "none" },
   undoToastMsg: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" },
   undoToastBtn: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 15, padding: "4px 2px", cursor: "pointer" },
   undoToastBar: { position: "absolute", left: 0, bottom: 0, height: 2, background: "var(--gold)", width: "100%" },
@@ -8390,6 +8442,10 @@ const rawStyles = {
   sectionRenameInput: { flex: 1, background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 6, padding: "4px 6px", color: "var(--text)", fontSize: 16.5, fontFamily: "var(--display)", fontWeight: 600, minWidth: 0 },
   sectionMenu: { position: "absolute", top: "100%", right: 0, marginTop: 4, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 4, minWidth: 150, zIndex: 20, boxShadow: "0 8px 20px rgba(0,0,0,0.4)", display: "flex", flexDirection: "column" },
   sectionMenuItem: { background: "none", border: "none", color: "var(--text)", textAlign: "left", padding: "8px 10px", fontSize: 13, cursor: "pointer", borderRadius: 6 },
+  slDeleteConfirm: { display: "flex", flexDirection: "column", gap: 8, marginTop: 4, padding: "14px 12px 12px", border: "1px solid var(--needs)", borderRadius: 12, background: "rgba(196,69,58,0.08)" },
+  slDeleteConfirmTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 18, color: "var(--text)" },
+  slDeleteConfirmText: { fontSize: 14, color: "var(--dim)", lineHeight: 1.4, marginBottom: 4 },
+  slDeleteConfirmBtn: { width: "100%", background: "#c4453a", color: "var(--text)", border: "none", borderRadius: 10, padding: "12px 14px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
   deleteConfirmTitle: { fontSize: 13, fontWeight: 600, color: "var(--text)", padding: "6px 8px 4px", maxWidth: 230 },
   deleteConfirmText: { fontSize: 12, color: "var(--dim)", padding: "0 8px 10px", maxWidth: 230, lineHeight: 1.4 },
   deleteConfirmInsteadBtn: { display: "block", width: "100%", background: "var(--gold)", border: "none", color: "var(--bg)", textAlign: "left", padding: "9px 10px", fontSize: 13, fontWeight: 600, cursor: "pointer", borderRadius: 7, margin: "0 0 4px" },
