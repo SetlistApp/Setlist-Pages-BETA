@@ -602,31 +602,34 @@ function spotClear(layouts, set, index) {
 function spotMove(layouts, from, to) {
   const L = cloneLayouts(layouts);
   const src = L[from.set], dst = L[to.set];
-  if (!src || !dst) return L;
-  const id = src[from.index];
-  if (!id || from.set === to.set && from.index === to.index) return L;
-  const onBlank = to.index >= dst.length || !dst[to.index];
-  if (from.set === to.set) {
-    if (onBlank) {
-      src[from.index] = null;
-      while (src.length <= to.index) src.push(null);
-      src[to.index] = id;
-    } else {
-      src.splice(from.index, 1);
-      src.splice(to.index, 0, id);
-    }
+  if (!src || !dst || from.index < 0 || from.index >= src.length) return L;
+  const item = src[from.index];
+  if (to.fill) {
+    if (!item || to.index >= dst.length || dst[to.index]) return L;
+    dst[to.index] = item;
+    src[from.index] = null;
     return L;
   }
-  src[from.index] = null;
-  if (onBlank) {
-    while (dst.length <= to.index) dst.push(null);
-    dst[to.index] = id;
-    return L;
-  }
-  dst.splice(to.index, 0, id);
-  const free = dst.indexOf(null, to.index + 1);
-  if (free !== -1) dst.splice(free, 1);
+  let p = Math.max(0, Math.min(Math.round(to.index), dst.length));
+  src.splice(from.index, 1);
+  if (src === dst && p > from.index) p--;
+  dst.splice(p, 0, item);
   return L;
+}
+function spotMoveIndex(from, to) {
+  if (to.fill) return to.index;
+  return to.set === from.set && to.index > from.index ? to.index - 1 : to.index;
+}
+function spotMoveToSet(layouts, from, setName) {
+  const dst = layouts[setName];
+  if (!dst || setName === from.set) return cloneLayouts(layouts);
+  const free = dst.indexOf(null);
+  return free !== -1 ? spotMove(layouts, from, { set: setName, index: free, fill: true }) : spotMove(layouts, from, { set: setName, index: dst.length });
+}
+function spotRemoveAt(layout, index) {
+  const out = layout.slice();
+  if (index >= 0 && index < out.length && !out[index]) out.splice(index, 1);
+  return out;
 }
 function spotResize(layout, n) {
   const filled = layout.filter(Boolean).length;
@@ -688,7 +691,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta4";
+const APP_VERSION = "2.1.0-beta5";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3364,7 +3367,7 @@ function App() {
     touched.forEach((name) => {
       const sec = sets.find((x) => x.name === name);
       spots.before[name] = sec && sec.spots || null;
-      spots.after[name] = spotsOfLayout(nextLayouts[name]);
+      spots.after[name] = sec && sec.spots || nextLayouts[name].indexOf(null) !== -1 ? spotsOfLayout(nextLayouts[name]) : null;
     });
     commitStructural({ kind: "setlist", setlistId: sl.id, items, spots }, msg);
   }
@@ -3382,17 +3385,40 @@ function App() {
     const L = layoutsOf(sl);
     const id = L[set] && L[set][index];
     if (!id) return;
-    wsCommit(spotClear(L, set, index), "Cleared " + songTitleOf(id) + " from " + spotLabel(set, index));
+    wsCommit(spotClear(L, set, index), "Removed " + songTitleOf(id) + " \xB7 " + spotLabel(set, index) + " is empty");
   }
   function wsMove(from, to) {
     const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
     if (!sl) return;
     const L = layoutsOf(sl);
-    const id = L[from.set] && L[from.set][from.index];
-    if (!id) return;
-    const next = spotMove(L, from, to);
-    const at = next[to.set] ? next[to.set].indexOf(id) : -1;
-    wsCommit(next, "Moved " + songTitleOf(id) + " to " + spotLabel(to.set, at === -1 ? to.index : at));
+    if (!L[from.set] || from.index >= L[from.set].length) return;
+    const id = L[from.set][from.index];
+    const what = id ? songTitleOf(id) : "empty spot";
+    wsCommit(spotMove(L, from, to), "Moved " + what + " to " + spotLabel(to.set, spotMoveIndex(from, to)));
+  }
+  function wsPosOf(L, id) {
+    for (const name of Object.keys(L)) {
+      const i = L[name].indexOf(id);
+      if (i !== -1) return { set: name, index: i };
+    }
+    return null;
+  }
+  function wsMoveToSet(id, setName) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const L = layoutsOf(sl);
+    const from = wsPosOf(L, id);
+    if (!from || !L[setName]) return;
+    const next = spotMoveToSet(L, from, setName);
+    const at = next[setName].indexOf(id);
+    wsCommit(next, "Moved " + songTitleOf(id) + " to " + spotLabel(setName, at));
+  }
+  function wsRemoveSpot(set, index) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const L = layoutsOf(sl);
+    if (!L[set] || L[set][index] !== null) return;
+    wsCommit({ [set]: spotRemoveAt(L[set], index) }, "Removed empty spot " + spotLabel(set, index));
   }
   function wsResize(set, n) {
     const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
@@ -3753,6 +3779,8 @@ function App() {
       onPick: (set, index, id) => wsFill(set, index, id, null, true),
       onCreate: (set, index) => addSong({ spot: { set, index } }),
       onClear: wsClear,
+      onRemoveSpot: wsRemoveSpot,
+      onHold: setSongMenuFor,
       onMove: wsMove,
       onResize: wsResize,
       onNotice: showToast
@@ -3805,6 +3833,7 @@ function App() {
   ), activeTab !== "Setlist" && !query.trim() && /* @__PURE__ */ React.createElement("button", { onClick: () => addSong({ original: activeTab === "Originals" }), style: styles.fab, "aria-label": activeTab === "Originals" ? "Add original song" : "Add song" }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 24, color: "var(--bg)" })), songMenuFor && songsById[songMenuFor] && (() => {
     const ms = songsById[songMenuFor];
     const pos = activeSetlist ? livePos(activeSetlist, ms.id) : null;
+    const gridOn = activeTab === "Setlist" && setlistMode === "grid";
     return /* @__PURE__ */ React.createElement(
       SongActionSheet,
       {
@@ -3816,8 +3845,12 @@ function App() {
         onOpen: () => setOpenId(ms.id),
         onColor: (v) => setSongColor(ms.id, v),
         onToggleMark: () => toggleMark(ms.id),
-        onMoveTo: (n) => moveSongsToSet([ms.id], n),
-        onRemove: () => removeSongsFromShow([ms.id]),
+        onMoveTo: (n) => gridOn ? wsMoveToSet(ms.id, n) : moveSongsToSet([ms.id], n),
+        onRemove: () => {
+          const at = gridOn ? wsPosOf(wsLayouts, ms.id) : null;
+          if (at) wsClear(at.set, at.index);
+          else removeSongsFromShow([ms.id]);
+        },
         onAddToShow: activeSetlist ? () => addSongsToShow([ms.id], null) : null,
         onClose: () => setSongMenuFor(null)
       }
@@ -4451,6 +4484,10 @@ function useListGestures(scrollRef, cfgIn) {
           if (g && g.mode === "pending") {
             g.mode = "held";
             node.classList.add("sl-lifted");
+            if (g.kind === "song" && c.onHold) {
+              g.menu = true;
+              c.onHold(g.id);
+            }
           }
         }, HOLD_MS);
       }
@@ -4473,6 +4510,10 @@ function useListGestures(scrollRef, cfgIn) {
         g.mode = g.kind === "song" && horiz && allowed ? "swipe" : "scroll";
       }
       if (g.mode === "held" && (Math.abs(dx) > TOUCH_SLOP || Math.abs(dy) > TOUCH_SLOP)) {
+        if (g.menu) {
+          g.menu = false;
+          if (c.onHold) c.onHold(null);
+        }
         if (g.kind === "header" || c.canDrag && c.canDrag(g.id)) startDrag();
         else {
           g.w.classList.remove("sl-lifted");
@@ -4520,10 +4561,8 @@ function useListGestures(scrollRef, cfgIn) {
         setPull(0);
         if (cur.pull >= PULL_REFRESH_PX && c.onRefresh) c.onRefresh();
       }
-      if (mode === "held") {
-        cur.w.classList.remove("sl-lifted");
-        if (cur.kind === "song" && c.onHold) c.onHold(cur.id);
-      } else if (mode === "dead") cur.w.classList.remove("sl-lifted");
+      if (mode === "held") cur.w.classList.remove("sl-lifted");
+      else if (mode === "dead") cur.w.classList.remove("sl-lifted");
       else if (mode === "drag") endDrag(cur);
       else if (mode === "swipe") endSwipe(cur);
     }
@@ -5063,19 +5102,20 @@ function WsCount({ value, onSet }) {
     }
   ), /* @__PURE__ */ React.createElement("button", { style: styles.wsStep, onClick: () => onSet(value + 1), "aria-label": "One more spot" }, "+"));
 }
-function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onMove, onResize, onNotice }) {
+function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onNotice }) {
   const U = UI_SCALE;
   const HEAD = 30 * U;
   const GAP = 6 * U;
-  const SWIPE_OPEN = 72 * U;
+  const SWIPE_OPEN = 84 * U;
   const gridRef = useRef(null);
   const ghostRef = useRef(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [page, setPage] = useState(0);
   const [openKey, setOpenKey] = useState(null);
   const [drag, setDrag] = useState(null);
-  const [dropKey, setDropKey] = useState(null);
+  const [drop, setDrop] = useState(null);
   const [sheetFor, setSheetFor] = useState(null);
+  const [gapMenu, setGapMenu] = useState(null);
   const pages = Math.max(1, Math.ceil(setNames.length / 2));
   const colW = box.w ? setNames.length === 1 ? box.w : (box.w - GAP) / 2 : 0;
   const live = useRef({});
@@ -5123,16 +5163,32 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
   function rowOf(info) {
     return info && info.el.querySelector("[data-ws-row]");
   }
-  function endGesture() {
+  function underOf(info) {
+    return info && info.el.querySelector("[data-ws-under]");
+  }
+  function endGesture(keepOpen) {
     const st = g.current;
     if (!st) return;
     clearTimeout(st.timer);
     const row = rowOf(st.info);
     if (row) {
-      row.style.transition = "";
-      row.style.transform = "";
+      row.style.transition = "transform .18s ease";
+      row.style.transform = keepOpen ? "translateX(" + -SWIPE_OPEN + "px)" : "";
+      row.style.boxShadow = "";
+    }
+    const u = underOf(st.info);
+    if (u && st.mode === "swipe") {
+      u.style.opacity = keepOpen ? "1" : "0";
+      u.style.filter = "none";
     }
     g.current = null;
+  }
+  function closeHoldMenu(st) {
+    if (!st.menu) return;
+    st.menu = false;
+    if (st.info.id) {
+      if (onHold) onHold(null);
+    } else setGapMenu(null);
   }
   function onPointerDown(e) {
     if (e.button > 0 || g.current) return;
@@ -5144,21 +5200,41 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       gridRef.current.setPointerCapture(e.pointerId);
     } catch (_) {
     }
-    if (info && info.id) {
+    if (info) {
       st.timer = setTimeout(() => {
         if (g.current !== st || st.mode) return;
-        st.mode = "drag";
-        const r = info.el.getBoundingClientRect();
-        st.offX = st.x - r.left;
-        st.offY = st.y - r.top;
-        st.w = r.width;
-        st.h = r.height;
-        st.lastPage = 0;
-        setOpenKey(null);
-        flushNow(() => setDrag({ set: info.set, index: info.index, id: info.id }));
-        moveGhost(st);
+        st.mode = "held";
+        if (live.current.openKey) setOpenKey(null);
+        const row = rowOf(info);
+        if (row) {
+          row.style.transition = "transform .12s ease";
+          row.style.transform = "scale(1.04)";
+          row.style.boxShadow = "0 6px 18px rgba(0,0,0,0.5)";
+        }
+        st.menu = true;
+        if (info.id) {
+          if (onHold) onHold(info.id);
+        } else setGapMenu({ set: info.set, index: info.index });
       }, WS_HOLD_MS);
     }
+  }
+  function startDrag(st) {
+    closeHoldMenu(st);
+    const info = st.info;
+    st.mode = "drag";
+    const row = rowOf(info);
+    if (row) {
+      row.style.transform = "";
+      row.style.boxShadow = "";
+    }
+    const r = info.el.getBoundingClientRect();
+    st.offX = st.x0 - r.left;
+    st.offY = st.y0 - r.top;
+    st.w = r.width;
+    st.h = r.height;
+    st.lastPage = 0;
+    flushNow(() => setDrag({ set: info.set, index: info.index, id: info.id }));
+    moveGhost(st);
   }
   function moveGhost(st) {
     const gh = ghostRef.current;
@@ -5169,6 +5245,31 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     gh.style.height = st.h + "px";
     gh.style.transform = "translate(" + (st.x - st.offX - wr.left) + "px," + (st.y - st.offY - wr.top) + "px) scale(1.04)";
   }
+  function dropAt(st) {
+    const under = document.elementFromPoint(st.x, st.y);
+    const col = under && under.closest ? under.closest("[data-ws-set]") : null;
+    if (!col || !gridRef.current.contains(col)) return null;
+    const set = col.getAttribute("data-ws-set");
+    const spots = col.querySelectorAll("[data-spot]");
+    const from = st.info;
+    let t = { set, index: spots.length };
+    for (let i = 0; i < spots.length; i++) {
+      const r = spots[i].getBoundingClientRect();
+      if (st.y < r.top) {
+        t = { set, index: i };
+        break;
+      }
+      if (st.y <= r.bottom) {
+        const empty = !spots[i].getAttribute("data-id");
+        const self = set === from.set && i === from.index;
+        if (empty && from.id && !self && st.y > r.top + r.height * 0.25 && st.y < r.bottom - r.height * 0.25) t = { set, index: i, fill: true };
+        else t = { set, index: st.y < r.top + r.height / 2 ? i : i + 1 };
+        break;
+      }
+    }
+    if (!t.fill && set === from.set && (t.index === from.index || t.index === from.index + 1)) return null;
+    return t;
+  }
   function onPointerMove(e) {
     const st = g.current;
     if (!st || e.pointerId !== st.pid) return;
@@ -5177,11 +5278,9 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     const dx = st.x - st.x0, dy = st.y - st.y0;
     if (st.mode === "drag") {
       moveGhost(st);
-      const under = document.elementFromPoint(st.x, st.y);
-      const t = spotInfo(under);
-      const key = t ? t.set + "|" + t.index : null;
-      st.drop = t ? { set: t.set, index: t.index } : null;
-      setDropKey((k) => k === key ? k : key);
+      const t = dropAt(st);
+      st.drop = t;
+      setDrop((d) => d === t || d && t && d.set === t.set && d.index === t.index && !!d.fill === !!t.fill ? d : t);
       const gr = gridRef.current.getBoundingClientRect();
       const now = Date.now();
       const { page: p, pages: n } = live.current;
@@ -5196,14 +5295,23 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       }
       return;
     }
+    if (st.mode === "held") {
+      if (Math.hypot(dx, dy) >= 8 * U) startDrag(st);
+      return;
+    }
     if (st.mode === "swipe") {
-      const row = rowOf(st.info);
-      const startOpen = st.startOpen ? -SWIPE_OPEN : 0;
-      const off = Math.max(-SWIPE_OPEN * 1.3, Math.min(0, startOpen + dx));
+      let off = Math.min(0, (st.startOpen ? -SWIPE_OPEN : 0) + dx);
+      if (off < -SWIPE_OPEN) off = -SWIPE_OPEN + (off + SWIPE_OPEN) * 0.3;
       st.off = off;
+      const row = rowOf(st.info);
       if (row) {
         row.style.transition = "none";
         row.style.transform = "translateX(" + off + "px)";
+      }
+      const u = underOf(st.info);
+      if (u) {
+        u.style.opacity = off < 0 ? "1" : "0";
+        u.style.filter = -off > SWIPE_OPEN / 2 ? "none" : "saturate(.5) brightness(.8)";
       }
       return;
     }
@@ -5213,7 +5321,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     if (Math.abs(dx) > Math.abs(dy)) {
       const key = st.info ? st.info.set + "|" + st.info.index : null;
       const isOpen = key && live.current.openKey === key;
-      if (st.info && st.info.id && (dx < 0 || isOpen)) {
+      if (st.info && (dx < 0 || isOpen)) {
         st.mode = "swipe";
         st.startOpen = isOpen;
         if (live.current.openKey && !isOpen) setOpenKey(null);
@@ -5230,16 +5338,21 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       const to = st.drop;
       flushNow(() => {
         setDrag(null);
-        setDropKey(null);
+        setDrop(null);
       });
       endGesture();
-      if (to && !(to.set === from.set && to.index === from.index)) onMove(from, to);
+      if (to) onMove(from, to);
+      return;
+    }
+    if (st.mode === "held") {
+      endGesture();
+      wsSwallowNextClick();
       return;
     }
     if (st.mode === "swipe") {
       const key = info.set + "|" + info.index;
-      const open = (st.off || 0) < -SWIPE_OPEN / 2;
-      endGesture();
+      const open = -(st.off || 0) > SWIPE_OPEN / 2;
+      endGesture(open);
       setOpenKey(open ? key : null);
       return;
     }
@@ -5263,7 +5376,18 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       onOpen(info.id);
       return;
     }
-    flushNow(() => setSheetFor({ set: info.set, index: info.index }));
+    openSearch({ set: info.set, index: info.index });
+  }
+  function onPointerCancel() {
+    const st = g.current;
+    if (st && st.mode === "drag") {
+      setDrag(null);
+      setDrop(null);
+    }
+    endGesture();
+  }
+  function openSearch(t) {
+    flushNow(() => setSheetFor(t));
     const input = document.querySelector("[data-ws-search]");
     if (input) {
       try {
@@ -5272,14 +5396,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       }
     }
   }
-  function onPointerCancel() {
-    if (g.current && g.current.mode === "drag") {
-      setDrag(null);
-      setDropKey(null);
-    }
-    endGesture();
-  }
-  const dragSong = drag && songsById[drag.id];
+  const dragSong = drag && drag.id ? songsById[drag.id] : null;
   const nextName = page < pages - 1 ? setNames[Math.min(setNames.length - 1, (page + 1) * 2)] : null;
   const prevName = page > 0 ? setNames[(page - 1) * 2] : null;
   return /* @__PURE__ */ React.createElement("div", { style: styles.wsWrap, "data-whole-show": "" }, topContent, hasSetlist !== false && /* @__PURE__ */ React.createElement(
@@ -5297,6 +5414,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       const L = layouts[name] || [];
       const filled = L.filter(Boolean).length;
       const fit = wsFit(L.length, box.h - HEAD);
+      const line = drag && drop && !drop.fill && drop.set === name ? drop.index : -1;
       return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled, " ", filled === 1 ? "song" : "songs"), /* @__PURE__ */ React.createElement(
         WsCount,
         {
@@ -5305,31 +5423,32 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             if (!onResize(name, n) && n < L.length) onNotice("Only empty spots can be removed");
           }
         }
-      )), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsEmptyHint }, "Set the number of spots with \u2212 / + or type it in."), L.map((id, i) => {
+      )), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsEmptyHint }, "Set the number of spots with \u2212 / + or type it in."), line !== -1 && /* @__PURE__ */ React.createElement("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
         const key = name + "|" + i;
         const s = id ? songsById[id] : null;
         const open = openKey === key;
-        const isDrop = dropKey === key && drag && !(drag.set === name && drag.index === i);
+        const isFill = drag && drop && drop.fill && drop.set === name && drop.index === i;
         const lifted = drag && drag.set === name && drag.index === i;
-        return /* @__PURE__ */ React.createElement("div", { key, "data-spot": "", "data-set": name, "data-index": i, "data-id": id || "", style: { ...styles.wsSpotWrap, height: fit.rowH } }, s && /* @__PURE__ */ React.createElement(
+        return /* @__PURE__ */ React.createElement("div", { key, "data-spot": "", "data-set": name, "data-index": i, "data-id": id || "", style: { ...styles.wsSpotWrap, height: fit.rowH } }, /* @__PURE__ */ React.createElement("div", { "data-ws-under": "", style: { ...styles.wsUnder, opacity: open ? 1 : 0 } }, /* @__PURE__ */ React.createElement(
           "button",
           {
-            "data-ws-clear": "",
-            style: { ...styles.wsClearBtn, width: SWIPE_OPEN, pointerEvents: open ? "auto" : "none", opacity: open ? 1 : 0 },
+            "data-ws-remove": "",
+            style: { ...styles.wsUnderBtn, width: SWIPE_OPEN, pointerEvents: open ? "auto" : "none" },
             onClick: () => {
               setOpenKey(null);
-              onClear(name, i);
+              if (id) onClear(name, i);
+              else onRemoveSpot(name, i);
             }
           },
-          "Clear"
-        ), /* @__PURE__ */ React.createElement(
+          "Remove"
+        )), /* @__PURE__ */ React.createElement(
           "div",
           {
             "data-ws-row": "",
             style: {
               ...s ? styles.wsSpot : styles.wsSpotEmpty,
               ...open ? { transform: "translateX(" + -SWIPE_OPEN + "px)" } : null,
-              ...isDrop ? styles.wsSpotDrop : null,
+              ...isFill ? styles.wsSpotDrop : null,
               ...lifted ? { opacity: 0.3 } : null
             }
           },
@@ -5345,7 +5464,15 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
         ));
       })));
     })
-  ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, display: dragSong ? "flex" : "none" } }, dragSong && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled"))), sheetFor && /* @__PURE__ */ React.createElement(
+  ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : drag ? /* @__PURE__ */ React.createElement("span", { style: styles.wsLine }) : null), gapMenu && /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Spot ", gapMenu.index + 1), /* @__PURE__ */ React.createElement("div", { style: styles.wsSheetSub }, "Empty spot")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: () => {
+    const t = gapMenu;
+    setGapMenu(null);
+    openSearch(t);
+  } }, "Find a song"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, ...styles.sheetItemRed }, onClick: () => {
+    const t = gapMenu;
+    setGapMenu(null);
+    onRemoveSpot(t.set, t.index);
+  } }, "Remove this spot"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, color: "var(--dim)" }, onClick: () => setGapMenu(null) }, "Cancel"))), sheetFor && /* @__PURE__ */ React.createElement(
     WholeShowSearchSheet,
     {
       target: sheetFor,
@@ -8110,17 +8237,20 @@ const rawStyles = {
   wsCount: { display: "flex", alignItems: "center", gap: 3, flexShrink: 0 },
   wsStep: { width: 24, height: 26, borderRadius: 7, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 15, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, cursor: "pointer", touchAction: "manipulation" },
   wsCountInput: { width: 36, height: 26, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 7, color: "var(--text)", fontFamily: "var(--mono)", fontSize: 16, textAlign: "center", padding: 0 },
-  wsBody: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  wsBody: { position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  wsDropLine: { position: "absolute", left: 0, right: 0, height: 3, borderRadius: 2, background: "var(--gold)", boxShadow: "0 0 6px rgba(227,168,59,0.7)", pointerEvents: "none", zIndex: 30 },
   wsSpotWrap: { position: "relative", flexShrink: 0, borderRadius: 7, overflow: "hidden" },
   wsSpot: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 7, padding: "0 5px 0 3px", transition: "transform .18s ease", cursor: "pointer" },
-  wsSpotEmpty: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "transparent", border: "1px dashed var(--line)", borderRadius: 7, padding: "0 5px 0 3px", cursor: "pointer" },
-  wsSpotDrop: { borderColor: "var(--gold)", borderStyle: "solid", background: "rgba(227,168,59,0.10)", boxShadow: "inset 0 2px 0 var(--gold)" },
+  wsSpotEmpty: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--bg)", transition: "transform .18s ease", border: "1px dashed var(--line)", borderRadius: 7, padding: "0 5px 0 3px", cursor: "pointer" },
+  wsSpotDrop: { borderColor: "var(--gold)", borderStyle: "solid", background: "rgba(227,168,59,0.14)" },
   wsNum: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", minWidth: 15, textAlign: "right", flexShrink: 0 },
   wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
   wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   wsLine: { flex: 1, height: 1, background: "var(--line)", margin: "0 4px 0 2px" },
-  wsClearBtn: { position: "absolute", top: 0, right: 0, bottom: 0, background: "rgb(196, 69, 58)", color: "var(--text)", border: "none", borderRadius: 7, fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
+  wsUnder: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 7, opacity: 0 },
+  wsUnderBtn: { background: "none", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
+  wsGhostEmpty: { background: "var(--bg)", border: "1px dashed var(--gold)" },
   wsGhost: { position: "absolute", left: 0, top: 0, zIndex: 20, pointerEvents: "none", alignItems: "center", gap: 5, padding: "0 6px", background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 7, boxShadow: "0 10px 28px rgba(0,0,0,0.6)" },
   wsEdgeTab: { position: "absolute", top: "55%", zIndex: 6, background: "var(--gold)", color: "var(--bg)", border: "none", fontFamily: "var(--display)", fontWeight: 600, fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", padding: "10px 7px", writingMode: "vertical-rl", boxShadow: "0 4px 14px rgba(0,0,0,0.5)", cursor: "pointer" },
   wsEmptyHint: { border: "1px dashed var(--line)", borderRadius: 7, padding: "14px 10px", color: "var(--dim)", fontSize: 12.5, lineHeight: 1.4, textAlign: "center" },
