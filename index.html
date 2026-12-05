@@ -691,7 +691,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta5";
+const APP_VERSION = "2.1.0-beta6";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3420,6 +3420,18 @@ function App() {
     if (!L[set] || L[set][index] !== null) return;
     wsCommit({ [set]: spotRemoveAt(L[set], index) }, "Removed empty spot " + spotLabel(set, index));
   }
+  function wsSetupSpots(counts) {
+    const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
+    if (!sl) return;
+    const L = layoutsOf(sl);
+    const next = {};
+    Object.keys(counts).forEach((name) => {
+      if (L[name] && L[name].length === 0) next[name] = spotResize([], counts[name]);
+    });
+    const names = Object.keys(next);
+    if (!names.length) return;
+    wsCommit(next, names.length === 1 ? names[0] + ": " + next[names[0]].length + " spots" : "Added spots: " + names.map((n) => next[n].length).join(" + "));
+  }
   function wsResize(set, n) {
     const sl = activeSetlist && (setlistsRef.current.find((x) => x.id === activeSetlist.id) || activeSetlist);
     if (!sl) return false;
@@ -3427,7 +3439,7 @@ function App() {
     if (!L[set]) return false;
     const next = spotResize(L[set], n);
     if (next.length === L[set].length) return false;
-    wsCommit({ [set]: next }, set + ": " + next.length + " spots");
+    wsCommit({ [set]: next }, null);
     return true;
   }
   function saveOriginalsOrder(order) {
@@ -3783,6 +3795,7 @@ function App() {
       onHold: setSongMenuFor,
       onMove: wsMove,
       onResize: wsResize,
+      onSetup: wsSetupSpots,
       onNotice: showToast
     }
   ) : activeTab === "Setlist" ? /* @__PURE__ */ React.createElement(
@@ -5071,7 +5084,7 @@ function wsNextEmpty(layouts, setNames, from) {
   for (let i = 0; i < from.index && i < L.length; i++) if (!L[i]) return { set: from.set, index: i };
   return null;
 }
-function WsCount({ value, onSet }) {
+function WsCount({ value, onSet, live, big, label }) {
   const [draft, setDraft] = useState(null);
   const commit = () => {
     if (draft == null) return;
@@ -5079,12 +5092,14 @@ function WsCount({ value, onSet }) {
     setDraft(null);
     if (Number.isFinite(n) && n !== value) onSet(n);
   };
-  return /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: styles.wsStep, onClick: () => onSet(value - 1), "aria-label": "One less spot" }, "\u2212"), /* @__PURE__ */ React.createElement(
+  const step = big ? { ...styles.wsStep, ...styles.wsStepBig } : styles.wsStep;
+  return /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value - 1), "aria-label": "One less spot" + (label ? " in " + label : "") }, "\u2212"), /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "text",
       inputMode: "numeric",
-      "aria-label": "Number of spots",
+      "aria-label": "Number of spots" + (label ? " in " + label : ""),
+      "data-ws-count": label || "",
       value: draft != null ? draft : String(value),
       onFocus: (e) => {
         setDraft(String(value));
@@ -5093,18 +5108,38 @@ function WsCount({ value, onSet }) {
         } catch (_) {
         }
       },
-      onChange: (e) => setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 2)),
+      onChange: (e) => {
+        const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 2);
+        setDraft(v);
+        const n = parseInt(v, 10);
+        if (live && Number.isFinite(n) && n > 0) onSet(n);
+      },
       onBlur: commit,
       onKeyDown: (e) => {
         if (e.key === "Enter") e.target.blur();
       },
-      style: styles.wsCountInput
+      style: big ? { ...styles.wsCountInput, ...styles.wsCountInputBig } : styles.wsCountInput
     }
-  ), /* @__PURE__ */ React.createElement("button", { style: styles.wsStep, onClick: () => onSet(value + 1), "aria-label": "One more spot" }, "+"));
+  ), /* @__PURE__ */ React.createElement("button", { style: step, onClick: () => onSet(value + 1), "aria-label": "One more spot" + (label ? " in " + label : "") }, "+"));
 }
-function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onNotice }) {
+const WS_SETUP_DEFAULT = 12;
+const wsClampSpots = (n) => Math.max(1, Math.min(MAX_SPOTS, Math.round(Number(n) || 0)));
+function WsSetup({ names, onSetup, compact }) {
+  const [counts, setCounts] = useState({});
+  const val = (n) => counts[n] || WS_SETUP_DEFAULT;
+  const go = () => {
+    const out = {};
+    names.forEach((n) => {
+      out[n] = val(n);
+    });
+    onSetup(out);
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupCol : styles.wsSetup, "data-ws-setup": "" }, /* @__PURE__ */ React.createElement("div", { style: compact ? styles.wsSetupColTitle : styles.wsSetupTitle }, compact ? "How many spots?" : "How many spots in each set?"), names.map((n) => /* @__PURE__ */ React.createElement("div", { key: n, style: compact ? styles.wsSetupColRow : styles.wsSetupRow }, !compact && /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, n), /* @__PURE__ */ React.createElement(WsCount, { value: val(n), live: true, big: !compact, label: n, onSet: (v) => setCounts((c) => ({ ...c, [n]: wsClampSpots(v) })) }))), /* @__PURE__ */ React.createElement("button", { style: compact ? { ...styles.wsSetupBtn, ...styles.wsSetupBtnSmall } : styles.wsSetupBtn, onClick: go, "data-ws-setup-go": "" }, "Add spots"));
+}
+function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice }) {
   const U = UI_SCALE;
   const HEAD = 30 * U;
+  const ADD_H = 24 * U;
   const GAP = 6 * U;
   const SWIPE_OPEN = 84 * U;
   const gridRef = useRef(null);
@@ -5117,6 +5152,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
   const [sheetFor, setSheetFor] = useState(null);
   const [gapMenu, setGapMenu] = useState(null);
   const pages = Math.max(1, Math.ceil(setNames.length / 2));
+  const allEmpty = setNames.length > 0 && setNames.every((n) => !(layouts[n] || []).length);
   const colW = box.w ? setNames.length === 1 ? box.w : (box.w - GAP) / 2 : 0;
   const live = useRef({});
   live.current = { page, pages, openKey, colW };
@@ -5130,7 +5166,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     return () => {
       if (ro) ro.disconnect();
     };
-  }, [hasSetlist]);
+  }, [hasSetlist, allEmpty]);
   useEffect(() => {
     if (page > pages - 1) setPage(pages - 1);
   }, [pages, page]);
@@ -5399,7 +5435,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
   const dragSong = drag && drag.id ? songsById[drag.id] : null;
   const nextName = page < pages - 1 ? setNames[Math.min(setNames.length - 1, (page + 1) * 2)] : null;
   const prevName = page > 0 ? setNames[(page - 1) * 2] : null;
-  return /* @__PURE__ */ React.createElement("div", { style: styles.wsWrap, "data-whole-show": "" }, topContent, hasSetlist !== false && /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: styles.wsWrap, "data-whole-show": "" }, topContent, hasSetlist !== false && allEmpty && /* @__PURE__ */ React.createElement(WsSetup, { names: setNames, onSetup }), hasSetlist !== false && !allEmpty && /* @__PURE__ */ React.createElement(
     "div",
     {
       ref: gridRef,
@@ -5413,17 +5449,9 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     setNames.map((name) => {
       const L = layouts[name] || [];
       const filled = L.filter(Boolean).length;
-      const fit = wsFit(L.length, box.h - HEAD);
+      const fit = wsFit(L.length, box.h - HEAD - (L.length ? ADD_H + 3 * U : 0));
       const line = drag && drop && !drop.fill && drop.set === name ? drop.index : -1;
-      return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled, " ", filled === 1 ? "song" : "songs"), /* @__PURE__ */ React.createElement(
-        WsCount,
-        {
-          value: L.length,
-          onSet: (n) => {
-            if (!onResize(name, n) && n < L.length) onNotice("Only empty spots can be removed");
-          }
-        }
-      )), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsEmptyHint }, "Set the number of spots with \u2212 / + or type it in."), line !== -1 && /* @__PURE__ */ React.createElement("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
+      return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled, " ", filled === 1 ? "song" : "songs")), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement(WsSetup, { names: [name], compact: true, onSetup }), line !== -1 && /* @__PURE__ */ React.createElement("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
         const key = name + "|" + i;
         const s = id ? songsById[id] : null;
         const open = openKey === key;
@@ -5462,7 +5490,17 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             s.title || "Untitled"
           )) : /* @__PURE__ */ React.createElement("span", { style: styles.wsLine })
         ));
-      })));
+      }), L.length > 0 && /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          "data-ws-add": "",
+          style: { ...styles.wsAddRow, height: ADD_H, marginTop: 3 * U - fit.gap },
+          onClick: () => {
+            if (!onResize(name, L.length + 1)) onNotice("A set can have up to " + MAX_SPOTS + " spots");
+          }
+        },
+        "+ Add spot"
+      )));
     })
   ), nextName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ React.createElement("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ React.createElement("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : drag ? /* @__PURE__ */ React.createElement("span", { style: styles.wsLine }) : null), gapMenu && /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Spot ", gapMenu.index + 1), /* @__PURE__ */ React.createElement("div", { style: styles.wsSheetSub }, "Empty spot")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: () => {
     const t = gapMenu;
@@ -8253,7 +8291,17 @@ const rawStyles = {
   wsGhostEmpty: { background: "var(--bg)", border: "1px dashed var(--gold)" },
   wsGhost: { position: "absolute", left: 0, top: 0, zIndex: 20, pointerEvents: "none", alignItems: "center", gap: 5, padding: "0 6px", background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 7, boxShadow: "0 10px 28px rgba(0,0,0,0.6)" },
   wsEdgeTab: { position: "absolute", top: "55%", zIndex: 6, background: "var(--gold)", color: "var(--bg)", border: "none", fontFamily: "var(--display)", fontWeight: 600, fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", padding: "10px 7px", writingMode: "vertical-rl", boxShadow: "0 4px 14px rgba(0,0,0,0.5)", cursor: "pointer" },
-  wsEmptyHint: { border: "1px dashed var(--line)", borderRadius: 7, padding: "14px 10px", color: "var(--dim)", fontSize: 12.5, lineHeight: 1.4, textAlign: "center" },
+  wsStepBig: { width: 38, height: 38, borderRadius: 9, fontSize: 20 },
+  wsCountInputBig: { width: 52, height: 38, borderRadius: 9, fontSize: 18 },
+  wsAddRow: { flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "1px dashed var(--line)", borderRadius: 7, background: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.05em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
+  wsSetup: { marginTop: 6, padding: "18px 16px 16px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 14, display: "flex", flexDirection: "column", gap: 14 },
+  wsSetupTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 19, color: "var(--text)" },
+  wsSetupRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  wsSetupCol: { border: "1px dashed var(--line)", borderRadius: 9, padding: "14px 8px", display: "flex", flexDirection: "column", alignItems: "center", gap: 12 },
+  wsSetupColTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, color: "var(--text)" },
+  wsSetupColRow: { display: "flex", justifyContent: "center" },
+  wsSetupBtn: { marginTop: 4, background: "var(--gold)", color: "var(--bg)", border: "none", borderRadius: 10, padding: "13px 16px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, letterSpacing: "0.05em", textTransform: "uppercase", cursor: "pointer" },
+  wsSetupBtnSmall: { marginTop: 0, padding: "9px 14px", fontSize: 13, alignSelf: "stretch" },
   wsSheetSub: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)" },
   wsSearchBox: { display: "flex", alignItems: "center", gap: 8, height: 40, padding: "0 10px 0 12px", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, margin: "0 4px 6px", flexShrink: 0 },
   wsSearchInput: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontSize: 16, padding: "1px 2px" },
