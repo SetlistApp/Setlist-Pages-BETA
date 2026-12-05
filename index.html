@@ -700,7 +700,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta16";
+const APP_VERSION = "2.1.0-beta17";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3664,7 +3664,14 @@ function App() {
       syncStatus,
       lastSaveError
     }
-  ), /* @__PURE__ */ React.createElement(OverviewTabs, { activeTab, counts: tabCounts, onPick: setActiveTab }), showSidebar && /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement(OverviewTabs, { activeTab, counts: tabCounts, onPick: (t) => {
+    if (t === activeTab) {
+      const el = document.querySelector("[data-list]");
+      if (el) el.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    setActiveTab(t);
+  } }), showSidebar && /* @__PURE__ */ React.createElement(
     Sidebar,
     {
       onClose: () => setShowSidebar(false),
@@ -4034,7 +4041,7 @@ function App() {
   ), /* @__PURE__ */ React.createElement(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ React.createElement(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ React.createElement("div", { style: styles.toast }, toast)));
 }
 function ViewPickerModal({ views, currentViewId, onPick }) {
-  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop }, /* @__PURE__ */ React.createElement("div", { style: styles.modalCard }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ React.createElement("div", { style: styles.modalSubtitle }, "Pick your view for this session."), /* @__PURE__ */ React.createElement("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop }, /* @__PURE__ */ React.createElement("div", { style: styles.modalCard }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ React.createElement("div", { style: styles.modalSubtitle }, "You can change this from the menu."), /* @__PURE__ */ React.createElement("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
     const v = views[vid];
     if (!v) return null;
     const active = vid === currentViewId;
@@ -4135,6 +4142,16 @@ function useBrowserOnline() {
 function StatusDot({ saveState, syncStatus, lastError }) {
   const online = useBrowserOnline();
   if (saveState === "saving" && !online) saveState = "offline";
+  const [showSaved, setShowSaved] = useState(false);
+  useEffect(() => {
+    if (saveState !== "saved") {
+      setShowSaved(false);
+      return;
+    }
+    setShowSaved(true);
+    const t = setTimeout(() => setShowSaved(false), SAVED_SHOW_MS);
+    return () => clearTimeout(t);
+  }, [saveState]);
   let color, label, pulse;
   if (saveState === "offline" || syncStatus === "error") {
     color = "var(--needs)";
@@ -4172,10 +4189,12 @@ function StatusDot({ saveState, syncStatus, lastError }) {
   const showDiag = () => alert(
     (lastError ? "Last save error:\n" + lastError + "\n\n" : "") + formatDiagLog()
   );
+  const quiet = label === "Synced" || label === "Ready" || label === "Syncing\u2026" || label === "Saved \u2713" && !showSaved;
   return /* @__PURE__ */ React.createElement(
     "span",
     {
-      style: styles.statusDot,
+      style: { ...styles.statusDot, ...quiet ? { visibility: "hidden" } : {} },
+      "data-song-status": quiet ? "quiet" : label,
       onClick: showDiag,
       title: lastError || "Tap for diagnostics"
     },
@@ -5729,7 +5748,11 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
           "data-ws-add": "",
           style: { ...styles.wsAddRow, height: ADD_H, marginTop: 3 * U - fit.gap },
           onClick: () => {
-            if (!onResize(name, L.length + 1)) onNotice("A set can have up to " + MAX_SPOTS + " songs");
+            if (!onResize(name, L.length + 1)) {
+              onNotice("A set can have up to " + MAX_SPOTS + " songs");
+              return;
+            }
+            openSearch({ set: name, index: L.length });
           }
         },
         "+ Add song"
@@ -7559,7 +7582,7 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
       },
       onTouchStart: handleSwipeStart
     },
-    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, personName, " To-Do All Songs")),
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, "My To-Dos")),
     /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody }, activeItems.map((it) => renderTodoRow(it, true)), activeItems.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenEmpty }, "Nothing here."), hiddenCount > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${hiddenCount})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map((it) => renderTodoRow(it, false)))))
   );
 }
