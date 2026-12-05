@@ -691,7 +691,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta7";
+const APP_VERSION = "2.1.0-beta8";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1744,6 +1744,7 @@ function App() {
   const [showSidebar, setShowSidebar] = useState(false);
   const [showZoomControl, setShowZoomControl] = useState(false);
   const [songMenuFor, setSongMenuFor] = useState(null);
+  const [showPrintTest, setShowPrintTest] = useState(false);
   const [addSheetFor, setAddSheetFor] = useState(null);
   const [undoToast, setUndoToast] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -3677,9 +3678,10 @@ function App() {
       onRefresh: handleManualRefresh,
       refreshing,
       manualRefreshing,
-      onOpenZoom: () => setShowZoomControl(true)
+      onOpenZoom: () => setShowZoomControl(true),
+      onOpenPrintTest: () => setShowPrintTest(true)
     }
-  ), showZoomControl && /* @__PURE__ */ React.createElement(ZoomControl, { onBeforeReload: saveReloadSnapshot, onClose: () => setShowZoomControl(false) }), showRecentlyDeleted && /* @__PURE__ */ React.createElement(
+  ), showPrintTest && /* @__PURE__ */ React.createElement(PrintTestSheet, { onClose: () => setShowPrintTest(false) }), showZoomControl && /* @__PURE__ */ React.createElement(ZoomControl, { onBeforeReload: saveReloadSnapshot, onClose: () => setShowZoomControl(false) }), showRecentlyDeleted && /* @__PURE__ */ React.createElement(
     RecentlyDeletedScreen,
     {
       songs: deletedSongs,
@@ -4078,7 +4080,7 @@ function SearchStatus({ saveState, syncStatus, lastError, typing }) {
 function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError }) {
   return /* @__PURE__ */ React.createElement("div", { style: styles.topBar }, /* @__PURE__ */ React.createElement("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ React.createElement(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.burgerDot })), /* @__PURE__ */ React.createElement("div", { style: styles.searchField }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ React.createElement("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ React.createElement(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ React.createElement("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 15, color: "var(--dim)" }))));
 }
-function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom }) {
+function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenPrintTest }) {
   const act = (fn) => () => {
     onClose();
     fn();
@@ -4092,7 +4094,7 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
       "aria-label": "Viewing as"
     },
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ React.createElement("option", { key: vid, value: vid }, views[vid].name) : null)
-  )), onOpenTodoScreen && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ React.createElement(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ React.createElement(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Undo")), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Redo")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Recent edits")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ React.createElement(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ React.createElement(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Copy setlist")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ React.createElement(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ React.createElement("span", null, "Refresh")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ React.createElement(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Zoom")), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+  )), onOpenTodoScreen && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ React.createElement(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ React.createElement(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Undo")), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ React.createElement(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Redo")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Recent edits")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarSep }), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ React.createElement(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ React.createElement("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ React.createElement(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Copy setlist")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ React.createElement(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ React.createElement("span", null, "Refresh")), /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ React.createElement(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Zoom")), onOpenPrintTest && /* @__PURE__ */ React.createElement("button", { style: styles.sidebarItem, onClick: act(onOpenPrintTest) }, /* @__PURE__ */ React.createElement(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", null, "Print test")), /* @__PURE__ */ React.createElement("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
 }
 function OverviewTabs({ activeTab, counts, onPick }) {
   return /* @__PURE__ */ React.createElement("div", { style: styles.utabs, role: "tablist" }, TABS.map((t) => {
@@ -5568,6 +5570,61 @@ function WholeShowSearchSheet({ target, layouts, setNames, songs, viewId, onPick
       style: styles.wsSearchInput
     }
   )), /* @__PURE__ */ React.createElement("div", { style: styles.sheetScroll }, /* @__PURE__ */ React.createElement("button", { style: styles.sheetCreateRow, onClick: () => onCreate(target) }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), fresh.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, style: styles.wsPickRow, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }))), used.length > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.wsGroupLabel }, "Already in this show"), used.map((s) => /* @__PURE__ */ React.createElement("button", { key: s.id, style: { ...styles.wsPickRow, opacity: 0.42 }, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ React.createElement("span", { style: styles.wsWhere }, where[s.id]))), fresh.length === 0 && used.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.sheetEmpty }, "No songs match \u201C", q.trim(), "\u201D.")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetDone, onClick: onClose }, "Done")));
+}
+function tinyTestPdf() {
+  const text = "BT /F1 36 Tf 72 690 Td (Print test - Setlist app) Tj ET";
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+    "<</Length " + text.length + ">>\nstream\n" + text + "\nendstream",
+    "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold>>"
+  ];
+  let out = "%PDF-1.4\n";
+  const offs = [];
+  objs.forEach((o, i) => {
+    offs.push(out.length);
+    out += i + 1 + " 0 obj\n" + o + "\nendobj\n";
+  });
+  const xref = out.length;
+  out += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" + offs.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("");
+  out += "trailer\n<</Size " + (objs.length + 1) + "/Root 1 0 R>>\nstartxref\n" + xref + "\n%%EOF";
+  return new Blob([out], { type: "application/pdf" });
+}
+function PrintTestSheet({ onClose }) {
+  const [log, setLog] = useState([]);
+  const add = (m) => setLog((l) => l.concat(m));
+  const standalone = typeof window !== "undefined" && (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true);
+  async function share() {
+    try {
+      const file = new File([tinyTestPdf()], "Print test.pdf", { type: "application/pdf" });
+      if (!navigator.share) {
+        add("Share: not available on this device");
+        return;
+      }
+      if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+        add("Share: this device can't share files");
+        return;
+      }
+      await navigator.share({ files: [file], title: "Print test" });
+      add("Share: the share sheet opened and you picked something");
+    } catch (e) {
+      add("Share: " + (e && e.name === "AbortError" ? "share sheet opened, then closed without picking" : "failed (" + (e && e.name + " " + e.message || e) + ")"));
+    }
+  }
+  function print() {
+    try {
+      if (typeof window.print !== "function") {
+        add("Print: not available");
+        return;
+      }
+      window.print();
+      add("Print: asked the phone to print (did a print screen come up?)");
+    } catch (e) {
+      add("Print: failed (" + (e && e.message || e) + ")");
+    }
+  }
+  return /* @__PURE__ */ React.createElement("div", { style: styles.sheetShade, onClick: onClose }, /* @__PURE__ */ React.createElement("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.sheetTitle }, "Print test"), /* @__PURE__ */ React.createElement("div", { style: styles.wsSheetSub }, standalone ? "Running as the home-screen app" : "Running in a browser tab")), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: share }, "1. Share a test PDF"), /* @__PURE__ */ React.createElement("button", { style: styles.sheetItem, onClick: print }, "2. Print this page"), log.map((m, i) => /* @__PURE__ */ React.createElement("div", { key: i, style: { fontSize: 14, color: "var(--text)", padding: "8px 8px 0", lineHeight: 1.4 } }, m)), /* @__PURE__ */ React.createElement("button", { style: { ...styles.sheetItem, color: "var(--dim)", marginTop: 8 }, onClick: onClose }, "Close")));
 }
 function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, onColor, onToggleMark, onMoveTo, onRemove, onAddToShow, onClose }) {
   const cur = songDotValue(song, viewId);
