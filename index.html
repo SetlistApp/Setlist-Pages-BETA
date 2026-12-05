@@ -693,7 +693,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta14";
+const APP_VERSION = "2.1.0-beta15";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -4288,7 +4288,7 @@ COPY_FORMATS.forEach((f) => {
     return (s.title || "Untitled") + (x ? " \u2014 " + x : "");
   };
 });
-const PRINT_W = 816, PRINT_H = 1056, PRINT_M = 24, PRINT_DPI = 300;
+const PRINT_W = 816, PRINT_H = 1056, PRINT_M = 48, PRINT_DPI = 300;
 const PRINT_EXTRA = 0.8;
 const PRINT_FONT = "Oswald, 'Arial Narrow', 'Helvetica Neue', sans-serif";
 function printDate(iso) {
@@ -4483,7 +4483,7 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   const [fmtId, setFmtId] = useState("titles");
   const [perPage, setPerPage] = useState(1);
   const [numbers, setNumbers] = useState(false);
-  const [margin, setMargin] = useState({ x: 24, y: 24 });
+  const [margin, setMargin] = useState({ x: 48, y: 48 });
   const [marginsOpen, setMarginsOpen] = useState(false);
   const [pdf, setPdf] = useState(null);
   const [previews, setPreviews] = useState([]);
