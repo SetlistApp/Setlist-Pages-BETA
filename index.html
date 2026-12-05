@@ -693,7 +693,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0-beta13";
+const APP_VERSION = "2.1.0-beta14";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -4315,15 +4315,16 @@ function printFit(rowCount, listH, colW, rows, measure) {
   return fs;
 }
 function drawPrintPage(ctx, sets, show, date, numbers, maxFs, margin) {
-  const M = margin || PRINT_M;
+  const mx = (margin && typeof margin === "object" ? margin.x : margin) || PRINT_M;
+  const my = (margin && typeof margin === "object" ? margin.y : margin) || PRINT_M;
   const twoUp = sets.length === 2;
-  const x0 = M, x1 = PRINT_W - M, W = x1 - x0;
+  const x0 = mx, x1 = PRINT_W - mx, W = x1 - x0;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, PRINT_W, PRINT_H);
   ctx.fillStyle = "#000";
   ctx.textBaseline = "alphabetic";
   const font = (wt, px) => wt + " " + px + "px " + PRINT_FONT;
-  const base = M + 36;
+  const base = my + 36;
   const setLabel = twoUp ? "" : sets[0].name.toUpperCase();
   ctx.font = font(700, 40);
   const setW = setLabel ? ctx.measureText(setLabel).width : 0;
@@ -4331,23 +4332,24 @@ function drawPrintPage(ctx, sets, show, date, numbers, maxFs, margin) {
   const dateW = date ? ctx.measureText(date).width : 0;
   let showPx = 44;
   ctx.font = font(700, showPx);
-  const room = W - (setW ? setW + 20 : 0) - (dateW ? dateW + 14 : 0);
+  const side = Math.max(setW, dateW);
+  const room = W - (side ? 2 * (side + 16) : 0);
   const sw = ctx.measureText(show).width;
   if (sw > room) {
-    showPx = Math.max(18, showPx * room / sw);
+    showPx = Math.max(14, showPx * room / sw);
     ctx.font = font(700, showPx);
   }
+  ctx.textAlign = "center";
+  ctx.fillText(show, PRINT_W / 2, base);
   ctx.textAlign = "left";
-  ctx.fillText(show, x0, base);
-  const showEnd = x0 + Math.min(sw * showPx / 44, room);
-  if (date) {
-    ctx.font = font(500, 22);
-    ctx.fillText(date, showEnd + 14, base);
-  }
   if (setLabel) {
     ctx.font = font(700, 40);
+    ctx.fillText(setLabel, x0, base);
+  }
+  if (date) {
+    ctx.font = font(500, 22);
     ctx.textAlign = "right";
-    ctx.fillText(setLabel, x1, base);
+    ctx.fillText(date, x1, base);
     ctx.textAlign = "left";
   }
   const ruleY = base + 10;
@@ -4360,7 +4362,7 @@ function drawPrintPage(ctx, sets, show, date, numbers, maxFs, margin) {
     sets.forEach((s, i) => ctx.fillText(s.name.toUpperCase(), x0 + i * (colW + gap), top + 22));
     top += 22 + 10;
   }
-  const listH = PRINT_H - M - top;
+  const listH = PRINT_H - my - top;
   const rowCount = Math.max(...sets.map((s) => s.rows.length));
   ctx.font = font(700, 100);
   const capH = ctx.measureText("H").actualBoundingBoxAscent || 72;
@@ -4481,7 +4483,8 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   const [fmtId, setFmtId] = useState("titles");
   const [perPage, setPerPage] = useState(1);
   const [numbers, setNumbers] = useState(false);
-  const [margin, setMargin] = useState(24);
+  const [margin, setMargin] = useState({ x: 24, y: 24 });
+  const [marginsOpen, setMarginsOpen] = useState(false);
   const [pdf, setPdf] = useState(null);
   const [previews, setPreviews] = useState([]);
   const previewUrls = useRef([]);
@@ -4539,7 +4542,7 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
   }
-  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 400, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ React.createElement("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ React.createElement("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ React.createElement("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ React.createElement("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ React.createElement("span", null, "Song numbers"), /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Edges"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, [[24, "0.25 inch"], [48, "0.5 inch"]].map(([n, label]) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => setMargin(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === margin ? styles.copyFormatOn : null }, "aria-pressed": n === margin }, label))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share PDF" : "Making the PDF\u2026"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
+  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 400, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ React.createElement("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ React.createElement("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ React.createElement("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ React.createElement("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ React.createElement("span", null, "Song numbers"), /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ React.createElement("span", null, "Margins"), /* @__PURE__ */ React.createElement(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ React.createElement("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ React.createElement("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ React.createElement("span", null, label), /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share PDF" : "Making the PDF\u2026"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
 }
 function SetlistSwitchSheet({ setlists, activeId, defaultId, onPick, onSetDefault, onEditCurrent, onNew, onClose }) {
   const dated = setlists.filter((s) => s.date).sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -8781,6 +8784,9 @@ const rawStyles = {
   printPreviewRow: { display: "flex", gap: 8, overflowX: "auto", marginTop: 12, paddingBottom: 2 },
   printPreviewPage: { flex: "0 0 auto", width: "calc(50% - 4px)", aspectRatio: "8.5 / 11", background: "#fff", borderRadius: 4, boxShadow: "0 2px 10px rgba(0,0,0,0.5)", transition: "opacity .15s" },
   printPreviewNote: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)", marginTop: 6 },
+  printMargins: { display: "flex", flexDirection: "column", gap: 8, padding: "10px 14px", marginTop: 6, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10 },
+  printMarginRow: { display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: "var(--body)", fontSize: 14.5, color: "var(--text)" },
+  printMarginValue: { minWidth: 64, textAlign: "center", fontFamily: "var(--mono)", fontSize: 15, color: "var(--text)" },
   printSwitchRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14 },
   printSwitch: { position: "relative", width: 44, height: 26, borderRadius: 13, flexShrink: 0, transition: "background 0.15s" },
   printSwitchKnob: { position: "absolute", top: 3, left: 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "transform 0.15s" },
