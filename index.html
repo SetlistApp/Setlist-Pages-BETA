@@ -745,6 +745,7 @@ function saveSetlistMode(mode) {
 const RELOAD_SNAPSHOT_KEY = storageKey(LEGACY_RELOAD_SNAPSHOT_KEY, storageChannel());
 const RELOAD_SNAPSHOT_MAX_AGE_MS = 6e4;
 const PENDING_EDITS_KEY = storageKey(LEGACY_PENDING_EDITS_KEY, storageChannel());
+const AUTO_DRIVE_SCAN_KEY = storageKey("bandSetlist_lastAutoDriveScan", storageChannel());
 const PENDING_EDITS_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
 const RETRY_DELAY_MS = 3e3;
 const RETRY_MAX_DELAY_MS = 3e4;
@@ -756,7 +757,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0.2-beta2";
+const APP_VERSION = "2.1.0.2-beta3";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1025,6 +1026,7 @@ async function saveSongPatchToSupabase(patch, viewerName, opts) {
       if (oldRow && SONG_LIST_FIELDS.indexOf(k) !== -1 && Object.prototype.hasOwnProperty.call(bases, k)) {
         var theirs = SUPABASE_SONG_COLUMNS.has(k) ? oldRow[k] : (oldRow.customFields || {})[k];
         var m = mergeListThreeWay(bases[k], val, theirs);
+        if (k === "recording") m = dedupeDriveLinks(m);
         if (!sameList(m, val)) merged[k] = m;
         val = m;
       }
@@ -1402,6 +1404,16 @@ function driveFileIdFromUrl(url) {
   const m = s.match(/\/file\/d\/([-\w]{20,})/) || s.match(/[?&]id=([-\w]{20,})/) || s.match(/^([-\w]{20,})$/);
   return m ? m[1] : "";
 }
+function dedupeDriveLinks(list) {
+  const seen = /* @__PURE__ */ new Set();
+  return (Array.isArray(list) ? list : []).filter(function(l) {
+    const fid = driveFileIdFromUrl(l && l.url);
+    if (!fid) return true;
+    if (seen.has(fid)) return false;
+    seen.add(fid);
+    return true;
+  });
+}
 const SONG_LIST_FIELDS = ["recording", "links", "arrangementRows", "alexTodos", "nickTodos", "calebTodos", "danTodos"];
 function listItemKey(item) {
   if (item && typeof item === "object") {
@@ -1545,6 +1557,7 @@ function addRecordingLinkOnce(recs, link) {
   })) return list;
   return list.concat([link]);
 }
+const AUTO_DRIVE_SCAN_EVERY = 10 * 60 * 1e3;
 function mergeDriveScanIntoRecordings(recs, toAdd, staleFileIds) {
   const list = Array.isArray(recs) ? recs : [];
   const stale = new Set(staleFileIds || []);
@@ -2603,6 +2616,7 @@ function App() {
         pruneChangeLog();
         setSongs(songsWithLocalEdits(data.songs));
         recoverHeldEdits(data.songs);
+        autoDriveScanSoon();
         purgeOldDeletedSongs(data.songs);
         setSectionOrder(data.sectionOrder);
         setSongOrder(data.songOrder);
@@ -2738,6 +2752,7 @@ function App() {
       }
       const songsWithPendingApplied = songsWithLocalEdits(data.songs);
       recoverHeldEdits(data.songs);
+      autoDriveScanSoon();
       const nextSetlists = Array.isArray(data.setlists) ? data.setlists : [];
       const nextDefaultId = data.defaultSetlistId && nextSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
       const changed = stableStringify(songsWithPendingApplied) !== stableStringify(allSongs) || stableStringify(data.sectionOrder) !== stableStringify(sectionOrder) || stableStringify(data.songOrder) !== stableStringify(songOrder) || stableStringify(nextSetlists) !== stableStringify(setlists) || nextDefaultId !== defaultSetlistId || stableStringify(data.sectionDefs) !== stableStringify(sectionDefs) || stableStringify(data.views) !== stableStringify(views);
@@ -2782,6 +2797,65 @@ function App() {
     refreshingRef.current = false;
     setRefreshing(false);
     if (isManual) setManualRefreshing(false);
+  }
+  const driveScanBusyRef = useRef(false);
+  async function runDriveScan(quiet) {
+    if (quiet) {
+      if (driveScanBusyRef.current) return;
+      let last = 0;
+      try {
+        last = Number(localStorage.getItem(AUTO_DRIVE_SCAN_KEY)) || 0;
+      } catch (e) {
+      }
+      if (Date.now() - last < AUTO_DRIVE_SCAN_EVERY) return;
+      try {
+        localStorage.setItem(AUTO_DRIVE_SCAN_KEY, String(Date.now()));
+      } catch (e) {
+      }
+    }
+    driveScanBusyRef.current = true;
+    let scanResult;
+    try {
+      scanResult = await scanDriveLinksRemote(songsRef.current);
+    } catch (e) {
+      if (!quiet) alert("Drive scan problem:\n\n" + (e && e.message || e));
+      return;
+    } finally {
+      driveScanBusyRef.current = false;
+    }
+    if (scanResult && scanResult.error) {
+      if (!quiet) alert("Drive scan problem:\n\n" + scanResult.error);
+      return;
+    }
+    if (!(scanResult && scanResult.configured)) {
+      if (!quiet) alert("No Drive folder is saved yet \u2014 open Drive folder settings and save the folder link again.");
+      return;
+    }
+    const review = {
+      duplicates: scanResult.duplicates || [],
+      ambiguous: scanResult.ambiguous || [],
+      unmatched: scanResult.unmatched || [],
+      applied: scanResult.applied || 0,
+      alreadyLinked: scanResult.alreadyLinked || 0,
+      staleRemoved: scanResult.staleRemoved || 0
+    };
+    if (!quiet || !showDriveReviewRef.current) setDriveReview(review);
+    if (scanResult.toAdd || scanResult.staleFileIds) {
+      (songsRef.current || []).forEach((s) => {
+        const recs = s.recording || [];
+        const next = mergeDriveScanIntoRecordings(recs, (scanResult.toAdd || {})[s.id], scanResult.staleFileIds);
+        if (next !== recs) updateSong(s.id, { recording: next });
+      });
+    } else if (!quiet) {
+      refreshAllData(false);
+    }
+  }
+  const showDriveReviewRef = useRef(false);
+  showDriveReviewRef.current = showDriveReviewScreen;
+  function autoDriveScanSoon() {
+    setTimeout(() => {
+      runDriveScan(true);
+    }, 3e3);
   }
   function handleManualRefresh() {
     saveReloadSnapshot();
@@ -3796,34 +3870,7 @@ function App() {
       })),
       onClose: () => setShowDriveReviewScreen(false),
       onOpenFolderSettings: () => setShowDriveFolderSettings(true),
-      onScan: async () => {
-        const scanResult = await scanDriveLinksRemote(songsRef.current);
-        if (scanResult && scanResult.error) {
-          alert("Drive scan problem:\n\n" + scanResult.error);
-          return;
-        }
-        if (scanResult && scanResult.configured) {
-          setDriveReview({
-            duplicates: scanResult.duplicates || [],
-            ambiguous: scanResult.ambiguous || [],
-            unmatched: scanResult.unmatched || [],
-            applied: scanResult.applied || 0,
-            alreadyLinked: scanResult.alreadyLinked || 0,
-            staleRemoved: scanResult.staleRemoved || 0
-          });
-          if (scanResult.toAdd || scanResult.staleFileIds) {
-            (songsRef.current || []).forEach((s) => {
-              const recs = s.recording || [];
-              const next = mergeDriveScanIntoRecordings(recs, (scanResult.toAdd || {})[s.id], scanResult.staleFileIds);
-              if (next !== recs) updateSong(s.id, { recording: next });
-            });
-          } else {
-            refreshAllData(false);
-          }
-        } else {
-          alert("No Drive folder is saved yet \u2014 open Drive folder settings and save the folder link again.");
-        }
-      }
+      onScan: () => runDriveScan(false)
     }
   ), showDriveFolderSettings && /* @__PURE__ */ React.createElement(
     DriveFolderSettingsScreen,
