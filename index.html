@@ -756,7 +756,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0.2-beta1";
+const APP_VERSION = "2.1.0.2-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1762,7 +1762,7 @@ function UploadToast({ uploads, onRetry, onRetryNow, onDiscard, onSaveCopy }) {
         if (armed) onDiscard(focus.uploadId);
         else setArmDiscard(focus.uploadId);
       },
-      style: armed ? { ...btn, color: "var(--needs)", borderColor: "var(--needs)" } : btn
+      style: armed ? { ...btn, color: "var(--needs)", border: "1px solid var(--needs)" } : btn
     },
     armed ? "Tap again \u2014 discard" : "Discard"
   ), /* @__PURE__ */ React.createElement("button", { onClick: () => onSaveCopy(focus.uploadId), style: btn }, "Save copy"), /* @__PURE__ */ React.createElement("button", { onClick: () => onRetry(focus.uploadId), style: btnGold }, "Retry"))));
@@ -5437,13 +5437,13 @@ function wsSwallowNextClick() {
 function wsFit(n, bodyH) {
   const U = UI_SCALE;
   const gap = (n > 16 ? 2 : 3) * U;
-  const rowH = n ? Math.max(14 * U, (bodyH - (n - 1) * gap) / n) : 40 * U;
+  const rowH = n ? Math.max(20 * U, (bodyH - (n - 1) * gap) / n) : 40 * U;
   let lc = 2;
   let fs = Math.min(18 * U, (rowH - 4 * U) / 2.16);
   if (fs >= 18 * U) lc = Math.max(2, Math.min(3, Math.floor((rowH - 4 * U) / (18 * U * 1.08))));
   if (fs < 12.5 * U) {
     lc = 1;
-    fs = Math.max(9.5 * U, Math.min(16 * U, (rowH - 4 * U) / 1.15));
+    fs = Math.max(12 * U, Math.min(16 * U, (rowH - 4 * U) / 1.15));
   }
   return { gap, rowH, fs, lc };
 }
@@ -5611,7 +5611,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     if (e.button > 0 || g.current) return;
     if (e.target.closest && e.target.closest("button, input")) return;
     const info = spotInfo(e.target);
-    const st = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, info, mode: null, timer: 0 };
+    const st = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, info, mode: null, timer: 0, target: e.target };
     g.current = st;
     try {
       gridRef.current.setPointerCapture(e.pointerId);
@@ -5695,6 +5695,13 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     const dx = st.x - st.x0, dy = st.y - st.y0;
     if (st.mode === "drag") {
       moveGhost(st);
+      const under = document.elementFromPoint(st.x, st.y);
+      const body = under && under.closest ? under.closest("[data-ws-body]") : null;
+      if (body && body.scrollHeight > body.clientHeight) {
+        const br = body.getBoundingClientRect();
+        if (st.y < br.top + 28 * U) body.scrollTop -= 12 * U;
+        else if (st.y > br.bottom - 28 * U) body.scrollTop += 12 * U;
+      }
       const t = dropAt(st);
       st.drop = t;
       setDrop((d) => d === t || d && t && d.set === t.set && d.index === t.index && !!d.fill === !!t.fill ? d : t);
@@ -5714,6 +5721,10 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     }
     if (st.mode === "held") {
       if (Math.hypot(dx, dy) >= 8 * U) startDrag(st);
+      return;
+    }
+    if (st.mode === "scroll") {
+      if (st.body) st.body.scrollTop = st.sc0 - (st.y - st.scY);
       return;
     }
     if (st.mode === "mark") {
@@ -5761,7 +5772,12 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
         st.mode = "mark";
         if (live.current.openKey) setOpenKey(null);
       } else st.mode = "page";
-    } else st.mode = "scroll";
+    } else {
+      st.mode = "scroll";
+      st.body = st.target && st.target.closest ? st.target.closest("[data-ws-body]") : null;
+      st.scY = st.y;
+      st.sc0 = st.body ? st.body.scrollTop : 0;
+    }
   }
   function onPointerUp(e) {
     const st = g.current;
@@ -5849,14 +5865,18 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       onPointerDown,
       onPointerMove,
       onPointerUp,
-      onPointerCancel
+      onPointerCancel,
+      onWheel: (e) => {
+        const body = e.target.closest && e.target.closest("[data-ws-body]");
+        if (body) body.scrollTop += e.deltaY;
+      }
     },
     setNames.map((name) => {
       const L = layouts[name] || [];
       const filled = L.filter(Boolean).length;
       const fit = wsFit(L.length, box.h - HEAD - (L.length ? ADD_H + 3 * U : 0));
       const line = drag && drop && !drop.fill && drop.set === name ? drop.index : -1;
-      return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled, " ", filled === 1 ? "song" : "songs")), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap } }, L.length === 0 && /* @__PURE__ */ React.createElement(WsSetup, { names: [name], compact: true, onSetup }), line !== -1 && /* @__PURE__ */ React.createElement("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
+      return /* @__PURE__ */ React.createElement("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ React.createElement("span", { style: styles.wsHeadCount }, filled < L.length ? filled + " of " + L.length + " songs" : filled + (filled === 1 ? " song" : " songs"))), /* @__PURE__ */ React.createElement("div", { style: { ...styles.wsBody, gap: fit.gap }, "data-ws-body": "" }, L.length === 0 && /* @__PURE__ */ React.createElement(WsSetup, { names: [name], compact: true, onSetup }), line !== -1 && /* @__PURE__ */ React.createElement("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
         const key = name + "|" + i;
         const s = id ? songsById[id] : null;
         const open = openKey === key;
@@ -6997,7 +7017,7 @@ function RecordSheet({ songId, songTitle, existingNames, onClose, onChooseFile }
         if (!blob || armClose) onClose();
         else setArmClose(true);
       },
-      style: { ...styles.modalCancel, width: "100%", flex: "none", marginTop: 12, ...armClose ? { color: "var(--needs)", borderColor: "rgba(217,112,74,0.5)" } : {} }
+      style: { ...styles.modalCancel, width: "100%", flex: "none", marginTop: 12, ...armClose ? { color: "var(--needs)", border: "1px solid rgba(217,112,74,0.5)" } : {} }
     },
     armClose ? "Tap again \u2014 discard recording" : blob ? "Discard & close" : "Close"
   )));
@@ -8357,7 +8377,7 @@ function SongDetail({
         const editingThisLinks = linksEditModeFor === id;
         const isRecording = def.id === "recording";
         if (activeTab === "attachments") {
-          return /* @__PURE__ */ React.createElement(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ React.createElement("div", { ref: setRowRef(id), style: { ...styles.attachSection, ...activeDragId === id ? styles.dragging : {} } }, /* @__PURE__ */ React.createElement("div", { style: styles.attachSectionHeader }, sectionEditMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(id), style: { ...styles.atomicDragHandle, marginTop: 0 }, "data-swipe-ignore": "true" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 15, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("span", { style: { ...styles.atomicLabel, flex: 1 } }, def.label), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))), editingThisLinks && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 4px 8px" } }, /* @__PURE__ */ React.createElement(
+          return /* @__PURE__ */ React.createElement(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ React.createElement("div", { ref: setRowRef(id), style: { ...styles.attachSection, ...activeDragId === id ? styles.draggingBottom : {} } }, /* @__PURE__ */ React.createElement("div", { style: styles.attachSectionHeader }, sectionEditMode && /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(id), style: { ...styles.atomicDragHandle, marginTop: 0 }, "data-swipe-ignore": "true" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 15, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("span", { style: { ...styles.atomicLabel, flex: 1 } }, def.label), /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))), editingThisLinks && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 4px 8px" } }, /* @__PURE__ */ React.createElement(
             LinksListEditor,
             {
               value: linksArr,
@@ -8631,7 +8651,7 @@ const rawStyles = {
   refreshBtn: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
   tabRow: { display: "flex", gap: 6, padding: "0 16px 10px" },
   tab: { flex: 1, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: "9px 6px", color: "var(--dim)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12.5, letterSpacing: "0.03em", cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: 3 },
-  tabActive: { background: "var(--gold)", color: "var(--bg)", borderColor: "var(--gold)" },
+  tabActive: { background: "var(--gold)", color: "var(--bg)", border: "1px solid var(--gold)" },
   tabCount: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)" },
   searchRow: { display: "flex", alignItems: "center", gap: 8, margin: "2px 16px 12px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: "9px 12px" },
   searchInput: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontSize: 16, padding: "1px 2px" },
@@ -8666,7 +8686,7 @@ const rawStyles = {
   slSheetHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 },
   slSheetNew: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
   slSwitchRow: { display: "flex", alignItems: "flex-start", gap: 9, borderRadius: 11, padding: 9, border: "1px solid transparent", marginBottom: 3 },
-  slSwitchRowCur: { background: "rgba(227,168,59,0.07)", borderColor: "rgba(227,168,59,0.3)" },
+  slSwitchRowCur: { background: "rgba(227,168,59,0.07)", border: "1px solid rgba(227,168,59,0.3)" },
   slSwitchStar: { width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", marginTop: -1, padding: 0 },
   slSwitchRowMain: { flex: 1, minWidth: 0, background: "none", border: "none", textAlign: "left", cursor: "pointer", padding: 0, paddingTop: 3 },
   slSwitchName: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, color: "var(--text)" },
@@ -8675,20 +8695,21 @@ const rawStyles = {
   slToggleRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 16 },
   slToggleTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14.5, color: "var(--text)", display: "flex", alignItems: "center", gap: 6 },
   slToggleSwitch: { width: 42, height: 24, borderRadius: 12, background: "var(--surface-raised)", border: "1px solid var(--line)", position: "relative", flexShrink: 0, cursor: "pointer" },
-  slToggleSwitchOn: { background: "rgba(227,168,59,0.22)", borderColor: "var(--gold)" },
+  slToggleSwitchOn: { background: "rgba(227,168,59,0.22)", border: "1px solid var(--gold)" },
   slToggleKnob: { position: "absolute", top: 2, left: 2, width: 18, height: 18, borderRadius: "50%", background: "var(--dim)", transition: "left 0.15s" },
   slToggleKnobOn: { left: 20, background: "var(--gold)" },
   slFieldLabel: { fontFamily: "var(--mono)", fontSize: 9.5, color: "var(--dim)", letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 4 },
   slStartRow: { display: "flex", gap: 6, flexWrap: "wrap" },
   slStartChip: { background: "none", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 10px", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 11.5, cursor: "pointer" },
-  slStartChipOn: { color: "var(--gold)", borderColor: "rgba(227,168,59,0.5)" },
+  slStartChipOn: { color: "var(--gold)", border: "1px solid rgba(227,168,59,0.5)" },
   slFormActions: { display: "flex", gap: 8, marginTop: 16 },
   slStepRow: { display: "flex", alignItems: "center", gap: 14, marginTop: 6 },
   slStep: { width: 34, height: 34, borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 19, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation" },
   slStepValue: { fontFamily: "var(--mono)", fontSize: 17, color: "var(--text)", minWidth: 24, textAlign: "center" },
   breakRow: { display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: "8px 6px 4px" },
   breakLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 11.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--dim)", textAlign: "center" },
-  dragging: { opacity: 0.6, borderColor: "var(--gold)", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" },
+  dragging: { opacity: 0.6, border: "1px solid var(--gold)", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" },
+  draggingBottom: { opacity: 0.6, borderBottom: "1px solid var(--gold)", boxShadow: "0 4px 14px rgba(0,0,0,0.4)" },
   sectionDivider: { display: "flex", alignItems: "center", gap: 8, padding: "12px 6px 6px" },
   sectionDividerLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--gold)", flex: 1 },
   sectionDividerCount: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)" },
@@ -8747,12 +8768,12 @@ const rawStyles = {
   wsCount: { display: "flex", alignItems: "center", gap: 3, flexShrink: 0 },
   wsStep: { width: 24, height: 26, borderRadius: 7, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 15, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, cursor: "pointer", touchAction: "manipulation" },
   wsCountInput: { width: 36, height: 26, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 7, color: "var(--text)", fontFamily: "var(--mono)", fontSize: 16, textAlign: "center", padding: 0 },
-  wsBody: { position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
+  wsBody: { position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflowY: "hidden", touchAction: "none" },
   wsDropLine: { position: "absolute", left: 0, right: 0, height: 3, borderRadius: 2, background: "var(--gold)", boxShadow: "0 0 6px rgba(227,168,59,0.7)", pointerEvents: "none", zIndex: 30 },
   wsSpotWrap: { position: "relative", flexShrink: 0, borderRadius: 7, overflow: "hidden" },
   wsSpot: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 7, padding: "0 5px 0 3px", transition: "transform .18s ease", cursor: "pointer" },
   wsSpotEmpty: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--bg)", transition: "transform .18s ease", border: "1px dashed var(--line)", borderRadius: 7, padding: "0 5px 0 3px", cursor: "pointer" },
-  wsSpotDrop: { borderColor: "var(--gold)", borderStyle: "solid", background: "rgba(227,168,59,0.14)" },
+  wsSpotDrop: { border: "1px solid var(--gold)", background: "rgba(227,168,59,0.14)" },
   wsNum: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", minWidth: 15, textAlign: "right", flexShrink: 0 },
   wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
@@ -8855,8 +8876,8 @@ const rawStyles = {
   metroPanel: { padding: "4px 0 10px 0", display: "flex", flexDirection: "column" },
   metroRow: { display: "flex", alignItems: "stretch", gap: 6 },
   metroBar: { flex: 1, minWidth: 0, height: 42, borderRadius: 9, border: "1.5px solid var(--line)", background: "var(--surface)", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
-  metroBarPaused: { borderStyle: "dashed" },
-  metroBarIdle: { borderStyle: "dashed", opacity: 0.55, cursor: "default" },
+  metroBarPaused: { border: "1.5px dashed var(--line)" },
+  metroBarIdle: { border: "1.5px dashed var(--line)", opacity: 0.55, cursor: "default" },
   metroStep: { width: 34, flexShrink: 0, borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text)", fontSize: 20, fontFamily: "var(--mono)", lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", WebkitTapHighlightColor: "transparent" },
   metroTap: { flexShrink: 0, padding: "0 13px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.07em", textTransform: "uppercase", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
   metroHint: { fontSize: 11, color: "var(--dim)", margin: "6px 0 0 0", minHeight: 13 },
@@ -8882,7 +8903,7 @@ const rawStyles = {
   // Song detail tab bar
   songTabBar: { display: "flex", flexShrink: 0, borderBottom: "1px solid var(--line)", padding: "0 14px", gap: 0 },
   songTabBtn: { flex: 1, background: "none", border: "none", borderBottom: "2px solid transparent", color: "var(--dim)", fontFamily: "var(--display)", fontWeight: 500, fontSize: 13.5, letterSpacing: "0.04em", textTransform: "uppercase", padding: "10px 4px 8px", cursor: "pointer", textAlign: "center" },
-  songTabBtnActive: { color: "var(--gold)", borderBottomColor: "var(--gold)" },
+  songTabBtnActive: { color: "var(--gold)", borderBottom: "2px solid var(--gold)" },
   // Attachments tab styles
   attachSection: { borderBottom: "1px solid var(--line)", padding: "0 14px" },
   attachSectionHeader: { display: "flex", alignItems: "center", gap: 5, padding: "9px 0" },
@@ -8926,7 +8947,7 @@ const rawStyles = {
   todoRow: { position: "relative", overflow: "hidden", borderBottom: "1px solid var(--line)", borderTop: "2px solid transparent" },
   todoRowInner: { position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 10, padding: "9px 2px", background: "var(--surface)", touchAction: "pan-y" },
   todoCheck: { width: 20, height: 20, borderRadius: "50%", border: "1.5px solid var(--dim)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, cursor: "pointer" },
-  todoCheckDone: { borderColor: "var(--gold)", background: "var(--gold)" },
+  todoCheckDone: { border: "1.5px solid var(--gold)", background: "var(--gold)" },
   todoTextInput: { flex: 1, minWidth: 0, background: "none", border: "none", color: "var(--text)", fontSize: 16, padding: "2px 0" },
   todoTextDone: { color: "var(--dim)", textDecoration: "line-through" },
   todoDragHandle: { color: "var(--dim)", cursor: "grab", display: "flex", touchAction: "none", flexShrink: 0 },
@@ -8990,10 +9011,10 @@ const rawStyles = {
   printSwitchRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14 },
   printSwitch: { position: "relative", width: 44, height: 26, borderRadius: 13, flexShrink: 0, transition: "background 0.15s" },
   printSwitchKnob: { position: "absolute", top: 3, left: 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "transform 0.15s" },
-  copyFormatOn: { borderColor: "var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.10)" },
+  copyFormatOn: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.10)" },
   copyFormatBtn: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", color: "var(--text)", fontFamily: "var(--body)", fontSize: 14.5, cursor: "pointer" },
   viewPickerOption: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "13px 14px", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, cursor: "pointer" },
-  viewPickerOptionActive: { borderColor: "var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.1)" },
+  viewPickerOptionActive: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.1)" },
   modalOption: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 10, cursor: "pointer" },
   modalOptionTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14.5, color: "var(--text)", marginBottom: 2 },
   modalOptionDesc: { fontSize: 12, color: "var(--dim)" },
