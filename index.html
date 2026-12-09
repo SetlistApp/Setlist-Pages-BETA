@@ -467,7 +467,7 @@ function useSwipeToClose(onClose, fromButtons) {
     if (e.pointerType !== void 0) {
       if (e.pointerType === "touch" || e.button !== 0 || ptrRef.current) return;
       const before = swipeStateRef.current.tracking;
-      handleSwipeStart({ target: e.target, touches: [ptrPoint(e)] });
+      handleSwipeStart({ target: e.target, touches: [ptrPoint(e)], wide: true });
       if (before || !swipeStateRef.current.tracking) return;
       endSwipeTracking();
       ptrRef.current = { id: e.pointerId };
@@ -481,10 +481,11 @@ function useSwipeToClose(onClose, fromButtons) {
     const target = e.target;
     if (target.closest && target.closest("[data-swipe-ignore]")) return;
     const tag = target.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" && !fromButtons) return;
+    const wide = !!e.wide;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" && !fromButtons && !wide) return;
     const touch = e.touches && e.touches[0];
     if (!touch) return;
-    if (touch.clientX > 30) return;
+    if (touch.clientX > (wide ? 60 : 30)) return;
     swipeStateRef.current = { tracking: true, startX: touch.clientX, startY: touch.clientY, committed: false };
     claim();
     setSwiping(true);
@@ -757,7 +758,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0.2";
+const APP_VERSION = "2.1.0.3-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -6486,6 +6487,7 @@ function Metronome({ bpm, onSetBpm }) {
     {
       type: "button",
       "aria-label": "Slower",
+      "data-swipe-ignore": "true",
       style: styles.metroStep,
       onPointerDown: holdStart(-1),
       onKeyDown: (e) => {
@@ -6522,6 +6524,7 @@ function Metronome({ bpm, onSetBpm }) {
     {
       type: "button",
       "aria-label": "Faster",
+      "data-swipe-ignore": "true",
       style: styles.metroStep,
       onPointerDown: holdStart(1),
       onKeyDown: (e) => {
