@@ -802,6 +802,7 @@ function saveSetlistMode(mode) {
 const RELOAD_SNAPSHOT_KEY = storageKey(LEGACY_RELOAD_SNAPSHOT_KEY, storageChannel());
 const RELOAD_SNAPSHOT_MAX_AGE_MS = 6e4;
 const PENDING_EDITS_KEY = storageKey(LEGACY_PENDING_EDITS_KEY, storageChannel());
+const GENERAL_TODOS_PENDING_KEY = storageKey("bandSetlist_pendingGeneralTodos", storageChannel());
 const AUTO_DRIVE_SCAN_KEY = storageKey("bandSetlist_lastAutoDriveScan", storageChannel());
 const PENDING_EDITS_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
 const RETRY_DELAY_MS = 3e3;
@@ -814,7 +815,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.1.0.4";
+const APP_VERSION = "2.2.0-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -994,9 +995,10 @@ async function loadAllDataFromSupabase() {
   var results = await Promise.all([
     client.from("songs").select("*"),
     client.from("setlists").select("*"),
-    client.from("config").select("*")
+    client.from("config").select("*"),
+    client.from("member_todos").select("member,items")
   ]);
-  var songsRes = results[0], setlistsRes = results[1], configRes = results[2];
+  var songsRes = results[0], setlistsRes = results[1], configRes = results[2], todosRes = results[3];
   if (songsRes.error) throw new Error("songs: " + songsRes.error.message);
   if (setlistsRes.error) throw new Error("setlists: " + setlistsRes.error.message);
   if (configRes.error) throw new Error("config: " + configRes.error.message);
@@ -1050,6 +1052,9 @@ async function loadAllDataFromSupabase() {
     views: configMap.views || {},
     tags: configMap.tags || ["Original"],
     originalsOrder: configMap.originalsOrder || [],
+    // General to-dos (2.2.0). null = the member_todos table isn't there
+    // (its SQL hasn't been run on this project yet): the app works as before.
+    memberTodos: todosRes && !todosRes.error ? memberTodosFromRows(todosRes.data) : null,
     version: APP_VERSION,
     dataVersion: null,
     // not used with Supabase — full reads are fast enough
@@ -1179,6 +1184,81 @@ async function saveSetlistSetsToSupabase(id, sets, base) {
   }
   throw new Error("Setlist kept changing during save \u2014 will retry");
 }
+const TODO_MEMBERS = ["alex", "nick", "caleb", "dan"];
+function memberTodosFromRows(rows) {
+  var out = {};
+  TODO_MEMBERS.forEach(function(m) {
+    out[m] = [];
+  });
+  (rows || []).forEach(function(r) {
+    if (r && TODO_MEMBERS.indexOf(r.member) !== -1) out[r.member] = Array.isArray(r.items) ? r.items : [];
+  });
+  return out;
+}
+function memberForTodoField(field) {
+  for (var m in TODO_FIELD_BY_NAME) if (TODO_FIELD_BY_NAME[m] === field) return m;
+  return null;
+}
+async function saveMemberTodosToSupabase(member, items, base, who) {
+  var client = getSupabaseClient();
+  for (var attempt = 0; attempt < 4; attempt++) {
+    var cur = await client.from("member_todos").select("items,updated_at").eq("member", member).maybeSingle();
+    if (cur.error) throw new Error(cur.error.message);
+    var now = (/* @__PURE__ */ new Date()).toISOString();
+    if (!cur.data) {
+      var ins = await client.from("member_todos").insert({ member, items, updated_at: now, updated_by: who || null });
+      if (ins.error) {
+        if (ins.error.code === "23505") continue;
+        throw new Error(ins.error.message);
+      }
+      logGeneralTodoChange(member, who, [], items);
+      return { items };
+    }
+    var theirs = Array.isArray(cur.data.items) ? cur.data.items : [];
+    var next = mergeListThreeWay(base, items, theirs);
+    var q = client.from("member_todos").update({ items: next, updated_at: now, updated_by: who || null }).eq("member", member);
+    if (cur.data.updated_at) q = q.eq("updated_at", cur.data.updated_at);
+    var res = await q.select("member");
+    if (res.error) throw new Error(res.error.message);
+    if (!res.data || res.data.length === 0) continue;
+    logGeneralTodoChange(member, who, theirs, next);
+    return { items: next };
+  }
+  throw new Error("To-dos kept changing during save \u2014 will retry");
+}
+function memberDisplayName(member) {
+  return member ? member.charAt(0).toUpperCase() + member.slice(1) : "";
+}
+function logGeneralTodoChange(member, who, before, after) {
+  if (stableStringify(before) === stableStringify(after)) return;
+  logChanges("todos", member, "My To-Dos (" + memberDisplayName(member) + ")", who, [{ field: "generalTodos", oldValue: before, newValue: after }]);
+}
+function todoDuplicateCopies(songs, generalList, field) {
+  var seen = {};
+  var hide = /* @__PURE__ */ new Set();
+  function visit(where, it) {
+    if (!it || it.id == null) return;
+    var prev = seen[it.id];
+    if (!prev) {
+      seen[it.id] = { where, at: it.movedAt || "" };
+      return;
+    }
+    var mine = it.movedAt || "";
+    if (mine > prev.at) {
+      hide.add(prev.where + ":" + it.id);
+      seen[it.id] = { where, at: mine };
+    } else hide.add(where + ":" + it.id);
+  }
+  (generalList || []).forEach(function(it) {
+    visit("general", it);
+  });
+  (songs || []).forEach(function(s) {
+    (s[field] || []).forEach(function(it) {
+      visit(s.id, it);
+    });
+  });
+  return hide;
+}
 async function deleteSetlistFromSupabase(id) {
   var client = getSupabaseClient();
   var res = await client.from("setlists").delete().eq("id", id);
@@ -1291,7 +1371,7 @@ async function fetchSongChangeLog(songId) {
 async function fetchGlobalChangeLog() {
   var client = getSupabaseClient();
   if (!client) return [];
-  var res = await client.from("change_log").select("*").eq("target_type", "song").order("created_at", { ascending: false }).limit(50);
+  var res = await client.from("change_log").select("*").in("target_type", ["song", "todos"]).order("created_at", { ascending: false }).limit(50);
   if (res.error) {
     console.warn("change_log fetch failed:", res.error.message);
     return [];
@@ -1837,6 +1917,145 @@ function UploadToast({ uploads, onRetry, onRetryNow, onDiscard, onSaveCopy }) {
     armed ? "Tap again \u2014 discard" : "Discard"
   ), /* @__PURE__ */ React.createElement("button", { onClick: () => onSaveCopy(focus.uploadId), style: btn }, "Save copy"), /* @__PURE__ */ React.createElement("button", { onClick: () => onRetry(focus.uploadId), style: btnGold }, "Retry"))));
 }
+function useGeneralTodos(env) {
+  const envRef = useRef(env);
+  envRef.current = env;
+  const [lists, setLists] = useState(null);
+  const [available, setAvailable] = useState(false);
+  const listsRef = useRef(null);
+  const queue = useRef({});
+  const held = useRef(void 0);
+  if (held.current === void 0) {
+    held.current = null;
+    try {
+      const raw = localStorage.getItem(GENERAL_TODOS_PENDING_KEY);
+      const v = raw ? JSON.parse(raw) : null;
+      if (v && v.members && typeof v.members === "object") held.current = v.members;
+    } catch (e) {
+    }
+  }
+  function show(next) {
+    listsRef.current = next;
+    setLists(next);
+  }
+  function persist() {
+    try {
+      const members = {};
+      if (held.current) for (const m in held.current) members[m] = held.current[m];
+      for (const m in queue.current) {
+        const e = queue.current[m];
+        if (e && e.pending) members[m] = { items: e.pending, base: e.base || [] };
+      }
+      if (Object.keys(members).length) localStorage.setItem(GENERAL_TODOS_PENDING_KEY, JSON.stringify({ savedAt: Date.now(), members }));
+      else localStorage.removeItem(GENERAL_TODOS_PENDING_KEY);
+    } catch (e) {
+    }
+  }
+  function withLocal(server) {
+    const out = { ...server };
+    if (held.current) {
+      for (const m in held.current) if (held.current[m] && Array.isArray(held.current[m].items)) out[m] = held.current[m].items;
+    }
+    for (const m in queue.current) if (queue.current[m] && queue.current[m].pending) out[m] = queue.current[m].pending;
+    return out;
+  }
+  function applyServer(server, fromNetwork) {
+    if (!server) {
+      if (fromNetwork) setAvailable(false);
+      return;
+    }
+    setAvailable(true);
+    show(withLocal(server));
+    if (fromNetwork && held.current) {
+      const h = held.current;
+      held.current = null;
+      for (const m in h) {
+        if (!h[m] || !Array.isArray(h[m].items)) continue;
+        const e = queue.current[m] || {};
+        queue.current[m] = { ...e, pending: e.pending || h[m].items, base: e.base || h[m].base || [] };
+      }
+      persist();
+      setTimeout(() => {
+        for (const m in queue.current) attempt(m);
+      }, 0);
+    }
+  }
+  function update(member, next) {
+    const cur = listsRef.current && listsRef.current[member] || [];
+    const e = queue.current[member] || {};
+    if (e.debounce) clearTimeout(e.debounce);
+    if (e.retry) clearTimeout(e.retry);
+    queue.current[member] = {
+      ...e,
+      pending: next,
+      base: e.pending ? e.base : e.base || cur,
+      debounce: setTimeout(() => attempt(member), EDIT_IDLE_SAVE_MS),
+      retry: null
+    };
+    show({ ...listsRef.current || {}, [member]: next });
+    persist();
+  }
+  function flush(member) {
+    const e = queue.current[member];
+    if (!e || !e.pending || e.inFlight) return;
+    if (e.debounce) clearTimeout(e.debounce);
+    queue.current[member] = { ...e, debounce: null };
+    attempt(member);
+  }
+  function attempt(member) {
+    const e = queue.current[member];
+    if (!e || !e.pending) return;
+    if (e.inFlight) {
+      if (e.inFlightSince && Date.now() - e.inFlightSince > SUPABASE_CALL_TIMEOUT_MS * 3) {
+        queue.current[member] = { ...e, inFlight: false, inFlightSince: null };
+      } else return;
+    }
+    const sending = queue.current[member].pending;
+    const base = queue.current[member].base || [];
+    if (queue.current[member].debounce) clearTimeout(queue.current[member].debounce);
+    queue.current[member] = { ...queue.current[member], inFlight: true, inFlightSince: Date.now(), debounce: null };
+    envRef.current.onSaving();
+    saveMemberTodosToSupabase(member, sending, base, envRef.current.who()).then((res) => {
+      envRef.current.onSaved();
+      const c = queue.current[member];
+      if (!c) return;
+      if (c.pending === sending) {
+        queue.current[member] = { ...c, pending: null, base: null, inFlight: false, retryCount: 0, retry: null };
+        show({ ...listsRef.current || {}, [member]: res.items });
+      } else {
+        queue.current[member] = { ...c, base: sending, inFlight: false, retryCount: 0 };
+        attempt(member);
+      }
+      persist();
+    }).catch((err) => {
+      envRef.current.onFailed(err);
+      const c = queue.current[member];
+      if (c) {
+        const n = (c.retryCount || 0) + 1;
+        queue.current[member] = { ...c, inFlight: false, retryCount: n, retry: setTimeout(() => attempt(member), nextRetryDelay(n)) };
+      }
+      persist();
+    });
+  }
+  function hasPending() {
+    for (const m in queue.current) {
+      const e = queue.current[m];
+      if (e && (e.pending || e.inFlight)) return true;
+    }
+    return false;
+  }
+  function retryAll() {
+    for (const m in queue.current) {
+      const e = queue.current[m];
+      if (!e || !e.pending) continue;
+      if (e.retry) clearTimeout(e.retry);
+      if (e.debounce) clearTimeout(e.debounce);
+      queue.current[m] = { ...e, retry: null, debounce: null };
+      attempt(m);
+    }
+  }
+  return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
+}
 function App() {
   const [allSongs, setSongs] = useState(null);
   const songs = useMemo(() => allSongs ? allSongs.filter((s) => !s.deletedAt) : null, [allSongs]);
@@ -2275,6 +2494,12 @@ function App() {
   const viewsRetryTimer = useRef(null);
   const viewsSavePending = useRef(false);
   const viewsRetryCount = useRef(0);
+  const general = useGeneralTodos({
+    onSaving: () => setSaveState("saving"),
+    onSaved: () => reportSaveSuccess(),
+    onFailed: (err) => reportSaveFailure(err),
+    who: () => views && views[activeViewId] ? views[activeViewId].name : null
+  });
   const songSaveTimers = useRef({});
   function attemptSongSaveFor(id) {
     const entry = songSaveTimers.current[id];
@@ -2634,6 +2859,7 @@ function App() {
               if (cDefaultId) saveLastSeenDefault(cDefaultId);
               setActiveSetlistId(asid);
               setSectionDefs(cd.sectionDefs);
+              general.applyServer(cd.memberTodos || null, false);
               if (cd.tags) setKnownTags(cd.tags);
               if (cd.originalsOrder) setOriginalsOrder(cd.originalsOrder);
               setViews(cd.views);
@@ -2673,6 +2899,7 @@ function App() {
         pruneChangeLog();
         setSongs(songsWithLocalEdits(data.songs));
         recoverHeldEdits(data.songs);
+        general.applyServer(data.memberTodos || null, !data.offline);
         autoDriveScanSoon();
         purgeOldDeletedSongs(data.songs);
         setSectionOrder(data.sectionOrder);
@@ -2771,6 +2998,7 @@ function App() {
       const t = songSaveTimers.current[id];
       if (t && (t.pendingPatch || t.inFlight)) return true;
     }
+    if (general.hasPending()) return true;
     if (orderSavePending.current) return true;
     if (setlistSavePending.current) return true;
     if (defsSavePending.current) return true;
@@ -2809,6 +3037,7 @@ function App() {
       }
       const songsWithPendingApplied = songsWithLocalEdits(data.songs);
       recoverHeldEdits(data.songs);
+      general.applyServer(data.memberTodos || null, !data.offline);
       autoDriveScanSoon();
       const nextSetlists = Array.isArray(data.setlists) ? data.setlists : [];
       const nextDefaultId = data.defaultSetlistId && nextSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
@@ -3036,6 +3265,7 @@ function App() {
     }
   }, [loaded]);
   function retryAllPendingSaves() {
+    general.retryAll();
     for (const id in songSaveTimers.current) {
       const entry = songSaveTimers.current[id];
       if (!entry) continue;
@@ -3196,6 +3426,43 @@ function App() {
     }
     setSongs((prev) => prev.map((s) => s.id === id ? { ...s, ...patch } : s));
     scheduleSongSave(id, patch);
+  }
+  function setGeneralTodos(member, next) {
+    const before = general.listsRef.current && general.listsRef.current[member] || [];
+    if (stableStringify(before) === stableStringify(next)) return;
+    if (!isUndoRedoRef.current) {
+      const stack = undoStackRef.current;
+      const last = stack.length ? stack[stack.length - 1] : null;
+      if (last && last.kind === "general" && last.member === member && Date.now() - last.at < UNDO_BURST_MS) {
+        undoStackRef.current = stack.slice(0, -1).concat({ ...last, after: next, at: Date.now() });
+        redoStackRef.current = [];
+        setRedoLen(0);
+      } else pushStructuralUndo({ kind: "general", member, before, after: next });
+    }
+    general.update(member, next);
+  }
+  function moveTodo(member, item, fromSongId, toSongId) {
+    if ((fromSongId || null) === (toSongId || null)) return;
+    const field = TODO_FIELD_BY_NAME[member];
+    if (!field) return;
+    const moved = { id: item.id, text: item.text || "", done: !!item.done, completedAt: item.completedAt || null, movedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    if (item.note) moved.note = item.note;
+    const songNow = (id) => (songsRef.current || []).find((s) => s.id === id);
+    const gen = () => general.listsRef.current && general.listsRef.current[member] || [];
+    if (toSongId) {
+      const to = songNow(toSongId);
+      if (!to) return;
+      updateSong(toSongId, { [field]: [...(to[field] || []).filter((x) => x.id !== item.id), moved] });
+    } else {
+      if (!general.available) return;
+      setGeneralTodos(member, [...gen().filter((x) => x.id !== item.id), moved]);
+    }
+    if (fromSongId) {
+      const from = songNow(fromSongId);
+      if (from) updateSong(fromSongId, { [field]: (from[field] || []).filter((x) => x.id !== item.id) });
+    } else {
+      setGeneralTodos(member, gen().filter((x) => x.id !== item.id));
+    }
   }
   const undoKeysRef = useRef(null);
   undoKeysRef.current = { undo: performUndo, redo: performRedo };
@@ -3448,6 +3715,7 @@ function App() {
   }
   function applyStructural(entry, which) {
     if (entry.kind === "setlist") placeSongs(entry.setlistId, entry.items, which, entry.spots ? entry.spots[which] : null);
+    else if (entry.kind === "general") general.update(entry.member, entry[which]);
     else if (entry.kind === "originals") saveOriginalsOrder(entry[which]);
   }
   function commitStructural(entry, toastMsg) {
@@ -3829,7 +4097,8 @@ function App() {
   };
   const currentViewName = views[activeViewId] ? views[activeViewId].name : null;
   const currentPersonField = todoFieldForViewName(currentViewName);
-  const openTodoCount = currentPersonField ? songs.reduce((sum, s) => sum + (s[currentPersonField] || []).filter((it) => !it.done).length, 0) : 0;
+  const todoMember = currentPersonField ? memberForTodoField(currentPersonField) : null;
+  const openTodoCount = currentPersonField ? songs.reduce((sum, s) => sum + (s[currentPersonField] || []).filter((it) => !it.done).length, 0) + (general.lists && todoMember && general.lists[todoMember] || []).filter((it) => !it.done).length : 0;
   const setlistBar = /* @__PURE__ */ React.createElement(
     SetlistBar,
     {
@@ -3844,7 +4113,17 @@ function App() {
       }
     }
   );
-  return /* @__PURE__ */ React.createElement(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ React.createElement("div", { style: styles.root }, /* @__PURE__ */ React.createElement(FontLoad, null), /* @__PURE__ */ React.createElement("style", null, spinCss + gestureCss), /* @__PURE__ */ React.createElement(
+  const todoCtxValue = {
+    songs: songs || [],
+    setlistGroups: (activeSets || []).map((sec) => ({ name: (activeSetlist && activeSetlist.name ? activeSetlist.name + " \xB7 " : "") + sec.name, ids: sec.songIds || [] })),
+    generalAvailable: general.available,
+    moveTodo,
+    duplicates: (field) => {
+      const m = memberForTodoField(field);
+      return todoDuplicateCopies(songs || [], general.lists && m && general.lists[m] || [], field);
+    }
+  };
+  return /* @__PURE__ */ React.createElement(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ React.createElement(TodoContext.Provider, { value: todoCtxValue }, /* @__PURE__ */ React.createElement("div", { style: styles.root }, /* @__PURE__ */ React.createElement(FontLoad, null), /* @__PURE__ */ React.createElement("style", null, spinCss + gestureCss), /* @__PURE__ */ React.createElement(
     TopBar,
     {
       isBeta,
@@ -3906,6 +4185,7 @@ function App() {
         }
         updateSong(songId, fieldPatch);
       },
+      onUndoGeneral: (member, list) => setGeneralTodos(member, list),
       onClose: () => setShowRecentEdits(false)
     }
   ), showDriveReviewScreen && /* @__PURE__ */ React.createElement(
@@ -3946,6 +4226,10 @@ function App() {
       personName: currentViewName,
       personField: currentPersonField,
       onUpdateSong: updateSong,
+      generalItems: general.lists && todoMember ? general.lists[todoMember] || [] : [],
+      generalAvailable: general.available,
+      onSetGeneral: setGeneralTodos,
+      onMoveTodo: moveTodo,
       onClose: () => setShowTodoScreen(false),
       onOpenSong: (id) => {
         setShowTodoScreen(false);
@@ -4205,7 +4489,7 @@ function App() {
       },
       onClose: () => setShowCopySheet(false)
     }
-  ), /* @__PURE__ */ React.createElement(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ React.createElement(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ React.createElement("div", { style: styles.toast }, toast)));
+  ), /* @__PURE__ */ React.createElement(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ React.createElement(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ React.createElement("div", { style: styles.toast }, toast))));
 }
 function ViewPickerModal({ views, currentViewId, onPick }) {
   return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop }, /* @__PURE__ */ React.createElement("div", { style: styles.modalCard }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ React.createElement("div", { style: styles.modalSubtitle }, "You can change this from the menu."), /* @__PURE__ */ React.createElement("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
@@ -6240,198 +6524,503 @@ function LinkChip({ link }) {
   return /* @__PURE__ */ React.createElement("a", { href: link.url, target: "_blank", rel: "noopener noreferrer", style: styles.linkChip }, link.name || link.url, " ", /* @__PURE__ */ React.createElement(Icon, { name: "externalLink", size: 13, color: "var(--gold)" }));
 }
 const TODO_AUTO_CLEAR_MS = 30 * 24 * 60 * 60 * 1e3;
-function TodoList({ items, onChange, onFieldBlur }) {
-  const list = items || [];
-  const [showCompleted, setShowCompleted] = useState(false);
-  const [recentlyCompleted, setRecentlyCompleted] = useState(() => /* @__PURE__ */ new Set());
-  const dragging = useRef(null);
-  const hoverIndex = useRef(null);
-  const rowRefs = useRef({});
-  const grip = useRef({});
-  const textInputRefs = useRef({});
-  const focusIdRef = useRef(null);
-  useEffect(() => {
-    const now = Date.now();
-    const stale = new Set(
-      list.filter((it) => it.done && it.completedAt && now - new Date(it.completedAt).getTime() > TODO_AUTO_CLEAR_MS).map((it) => it.id)
-    );
-    if (stale.size > 0) onChange(list.filter((it) => !stale.has(it.id)));
-  }, []);
-  const activeItems = useMemo(
-    () => list.filter((it) => !it.done || recentlyCompleted.has(it.id)),
-    [list, recentlyCompleted]
-  );
-  const completedItems = useMemo(
-    () => list.filter((it) => it.done && !recentlyCompleted.has(it.id)),
-    [list, recentlyCompleted]
-  );
-  function toggleDone(item) {
-    const nextDone = !item.done;
-    onChange(list.map((it) => it.id === item.id ? { ...it, done: nextDone, completedAt: nextDone ? (/* @__PURE__ */ new Date()).toISOString() : null } : it));
-    if (onFieldBlur) onFieldBlur();
-    setRecentlyCompleted((prev) => {
-      const next = new Set(prev);
-      if (nextDone) {
-        next.add(item.id);
-      } else {
-        next.delete(item.id);
-      }
-      return next;
-    });
-    if (nextDone) {
-      setTimeout(() => {
-        setRecentlyCompleted((prev) => {
-          const next = new Set(prev);
-          next.delete(item.id);
-          return next;
-        });
-      }, 2e3);
-    }
-  }
-  function deleteItem(id) {
-    onChange(list.filter((it) => it.id !== id));
-    if (onFieldBlur) onFieldBlur();
-  }
-  function updateText(id, text) {
-    onChange(list.map((it) => it.id === id ? { ...it, text } : it));
-  }
-  function insertAfter(id) {
-    const idx = list.findIndex((it) => it.id === id);
-    const newItem = { id: uid(), text: "", done: false, completedAt: null };
-    const next = [...list];
-    next.splice(idx === -1 ? list.length : idx + 1, 0, newItem);
-    onChange(next);
-    focusIdRef.current = newItem.id;
-  }
-  useEffect(() => {
-    const id = focusIdRef.current;
-    if (!id) return;
-    const el = textInputRefs.current[id];
-    if (el) {
-      el.focus();
-      focusIdRef.current = null;
-    }
-  });
-  function addItem() {
-    const newItem = { id: uid(), text: "", done: false, completedAt: null };
-    onChange([...list, newItem]);
-    focusIdRef.current = newItem.id;
-    if (onFieldBlur) onFieldBlur();
-  }
-  function setRowRef(id) {
+const TodoContext = React.createContext(null);
+const HOLD_DRAG_MS = 380;
+let todoEditRequest = null;
+function focusTodoInput(id) {
+  const el = typeof document !== "undefined" && document.querySelector('[data-todo-row="' + id + '"] input');
+  if (el) el.focus();
+}
+function newTodoItem() {
+  return { id: uid(), text: "", done: false, completedAt: null };
+}
+function useHoldReorder(ids, onReorder) {
+  const st = useRef(null);
+  const els = useRef({});
+  const [dragId, setDragId] = useState(null);
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const cbRef = useRef(onReorder);
+  cbRef.current = onReorder;
+  function rowRef(id) {
     return (el) => {
-      if (el) rowRefs.current[id] = el;
-      else delete rowRefs.current[id];
+      if (el) els.current[id] = el;
+      else delete els.current[id];
     };
   }
-  function startDrag(id) {
-    return (e) => {
-      dragging.current = id;
-      hoverIndex.current = list.findIndex((it) => it.id === id);
-      e.preventDefault();
-      e.stopPropagation();
-    };
+  function others() {
+    return idsRef.current.filter((x) => !st.current || x !== st.current.id);
   }
-  useEffect(() => {
-    function handleMove(e) {
-      if (dragging.current === null) return;
-      activeItems.forEach((it) => {
-        const el = rowRefs.current[it.id];
-        if (!el) return;
-        el.style.borderTopColor = "transparent";
-        const rect = el.getBoundingClientRect();
-        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          hoverIndex.current = list.findIndex((x) => x.id === it.id);
-          el.style.borderTopColor = "var(--gold)";
-        }
-      });
+  function slotFor(y) {
+    const list = others();
+    for (let i = 0; i < list.length; i++) {
+      const el = els.current[list[i]];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (y < r.top + r.height / 2) return i;
     }
-    function handleUp() {
-      if (dragging.current === null) return;
-      const fromIndex = list.findIndex((it) => it.id === dragging.current);
-      const toIndex = hoverIndex.current;
-      dragging.current = null;
-      hoverIndex.current = null;
-      Object.values(rowRefs.current).forEach((el) => {
-        if (el) el.style.borderTopColor = "transparent";
-      });
-      if (toIndex !== null && toIndex !== fromIndex && fromIndex !== -1) {
-        const next = [...list];
-        const [moved] = next.splice(fromIndex, 1);
-        next.splice(toIndex > fromIndex ? toIndex - 1 : toIndex, 0, moved);
-        onChange(next);
+    return list.length;
+  }
+  function paint(y) {
+    const s = st.current;
+    if (!s) return;
+    const el = els.current[s.id];
+    if (el) el.style.transform = "translateY(" + (y - s.y0) + "px)";
+    const list = others();
+    const to = slotFor(y);
+    s.to = to;
+    list.forEach((id, i) => {
+      const r = els.current[id];
+      if (!r) return;
+      r.style.boxShadow = i === to ? "inset 0 2px 0 var(--gold)" : i === list.length - 1 && to === list.length ? "inset 0 -2px 0 var(--gold)" : "";
+    });
+    const sc = el && el.closest("[data-todo-scroll]");
+    if (sc) {
+      const b = sc.getBoundingClientRect();
+      if (y < b.top + 40) sc.scrollTop -= 10;
+      else if (y > b.bottom - 40) sc.scrollTop += 10;
+    }
+  }
+  function cleanup() {
+    window.removeEventListener("touchmove", onTouchMove);
+    window.removeEventListener("touchend", onTouchEnd);
+    window.removeEventListener("touchcancel", onCancel);
+    window.removeEventListener("pointermove", onPtrMove);
+    window.removeEventListener("pointerup", onPtrUp);
+    window.removeEventListener("pointercancel", onCancel);
+    Object.keys(els.current).forEach((id) => {
+      const el = els.current[id];
+      if (el) {
+        el.style.transform = "";
+        el.style.boxShadow = "";
+        el.style.zIndex = "";
       }
-    }
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
+    });
+  }
+  function finish(commit) {
+    const s = st.current;
+    st.current = null;
+    if (!s) return;
+    clearTimeout(s.timer);
+    cleanup();
+    if (!s.active) return;
+    setDragId(null);
+    const swallow = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
     };
-  }, [list, activeItems]);
-  function swipeHandlers(id) {
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+    if (!commit || s.to == null) return;
+    const list = idsRef.current.filter((x) => x !== s.id);
+    const next = [...list.slice(0, s.to), s.id, ...list.slice(s.to)];
+    if (next.join("\n") !== idsRef.current.join("\n")) cbRef.current(next);
+  }
+  function activate() {
+    const s = st.current;
+    if (!s) return;
+    s.active = true;
+    setDragId(s.id);
+    const el = els.current[s.id];
+    if (el) {
+      el.style.zIndex = "5";
+    }
+    try {
+      if (navigator.vibrate) navigator.vibrate(8);
+    } catch (e) {
+    }
+    paint(s.y);
+  }
+  function move(x, y, ev) {
+    const s = st.current;
+    if (!s) return;
+    s.y = y;
+    if (!s.active) {
+      if (Math.abs(x - s.x0) > 8 || Math.abs(y - s.y0) > 8) finish(false);
+      return;
+    }
+    if (ev && ev.cancelable) ev.preventDefault();
+    paint(y);
+  }
+  function onTouchMove(e) {
+    const t = e.touches && e.touches[0];
+    if (t) move(t.clientX, t.clientY, e);
+  }
+  function onTouchEnd(e) {
+    if (st.current && st.current.active && e.cancelable) e.preventDefault();
+    finish(true);
+  }
+  function onPtrMove(e) {
+    if (st.current && e.pointerId === st.current.pid) move(e.clientX, e.clientY, e);
+  }
+  function onPtrUp(e) {
+    if (st.current && e.pointerId === st.current.pid) finish(true);
+  }
+  function onCancel() {
+    finish(false);
+  }
+  function start(kind, id, x, y, pid) {
+    if (st.current) return;
+    st.current = { id, kind, pid, x0: x, y0: y, y, active: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS) };
+    if (kind === "touch") {
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd, { passive: false });
+      window.addEventListener("touchcancel", onCancel);
+    } else {
+      window.addEventListener("pointermove", onPtrMove);
+      window.addEventListener("pointerup", onPtrUp);
+      window.addEventListener("pointercancel", onCancel);
+    }
+  }
+  const skip = (t) => !!(t && t.closest && t.closest("input, textarea, [data-no-hold]"));
+  function bind(id) {
     return {
+      onTouchStart: (e) => {
+        if (!e.touches || e.touches.length !== 1 || skip(e.target)) return;
+        start("touch", id, e.touches[0].clientX, e.touches[0].clientY);
+      },
       onPointerDown: (e) => {
-        grip.current[id] = { startX: e.clientX, swiping: true };
-      },
-      onPointerMove: (e) => {
-        const g = grip.current[id];
-        if (!g || !g.swiping) return;
-        const dx = Math.min(0, Math.max(-70, e.clientX - g.startX));
-        const el = rowRefs.current[id + "-inner"];
-        if (el) el.style.transform = `translateX(${dx}px)`;
-        g.lastDx = dx;
-      },
-      onPointerUp: () => {
-        const g = grip.current[id];
-        if (!g) return;
-        g.swiping = false;
-        const el = rowRefs.current[id + "-inner"];
-        if (el) el.style.transform = `translateX(${g.lastDx < -35 ? -70 : 0}px)`;
+        if (e.pointerType === "touch" || e.button !== 0 || skip(e.target)) return;
+        start("ptr", id, e.clientX, e.clientY, e.pointerId);
       }
     };
   }
-  const hiddenCount = completedItems.length;
-  function renderRow(it, draggable) {
-    return /* @__PURE__ */ React.createElement("div", { key: it.id, ref: setRowRef(it.id), style: styles.todoRow }, /* @__PURE__ */ React.createElement("div", { ref: setRowRef(it.id + "-inner"), style: styles.todoRowInner, ...swipeHandlers(it.id) }, /* @__PURE__ */ React.createElement(
+  useEffect(() => () => {
+    if (st.current) {
+      clearTimeout(st.current.timer);
+      cleanup();
+      st.current = null;
+    }
+  }, []);
+  return { bind, rowRef, dragId };
+}
+function TodoRow({ it, rowRef, hold, dragging, editing, inputRef, onStartEdit, onText, onEnter, onEndEdit, onToggle, onInfo, onDelete, songTitle, onOpenSong, chips }) {
+  const innerRef = useRef(null);
+  const sw = useRef(null);
+  const [open, setOpen] = useState(false);
+  function slide(dx) {
+    if (innerRef.current) innerRef.current.style.transform = dx ? "translateX(" + dx + "px)" : "";
+  }
+  const swipe = {
+    onPointerDown: (e) => {
+      if (e.pointerType !== "touch" && e.button !== 0) return;
+      sw.current = { x0: e.clientX, y0: e.clientY, horiz: false, dead: false, dx: open ? -70 : 0, base: open ? -70 : 0, moved: false };
+    },
+    onPointerMove: (e) => {
+      const g = sw.current;
+      if (!g || g.dead) return;
+      if (dragging) {
+        g.dead = true;
+        return;
+      }
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (!g.horiz) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          g.dead = true;
+          return;
+        }
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) g.horiz = true;
+        else return;
+      }
+      g.moved = true;
+      g.dx = Math.min(0, Math.max(-70, g.base + dx));
+      if (innerRef.current) innerRef.current.style.transition = "none";
+      slide(g.dx);
+    },
+    onPointerUp: () => {
+      const g = sw.current;
+      sw.current = null;
+      if (!g || !g.moved) return;
+      const nowOpen = g.dx < -35;
+      setOpen(nowOpen);
+      if (innerRef.current) innerRef.current.style.transition = "transform 0.18s ease";
+      slide(nowOpen ? -70 : 0);
+      const swallow = (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+    },
+    onPointerCancel: () => {
+      sw.current = null;
+    }
+  };
+  function closeSwipe() {
+    if (!open) return false;
+    setOpen(false);
+    if (innerRef.current) innerRef.current.style.transition = "transform 0.18s ease";
+    slide(0);
+    return true;
+  }
+  const done = !!it.done;
+  return /* @__PURE__ */ React.createElement("div", { ref: rowRef, style: styles.remRow, "data-todo-row": it.id, onContextMenu: (e) => {
+    if (!editing) e.preventDefault();
+  } }, /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      ref: innerRef,
+      style: styles.remInner,
+      onTouchStart: hold.onTouchStart,
+      onPointerDown: (e) => {
+        swipe.onPointerDown(e);
+        if (hold.onPointerDown) hold.onPointerDown(e);
+      },
+      onPointerMove: swipe.onPointerMove,
+      onPointerUp: swipe.onPointerUp,
+      onPointerCancel: swipe.onPointerCancel
+    },
+    /* @__PURE__ */ React.createElement(
       "span",
       {
-        onClick: () => toggleDone(it),
-        style: { ...styles.todoCheck, ...it.done ? styles.todoCheckDone : {} },
+        onClick: () => {
+          if (!closeSwipe()) onToggle();
+        },
+        style: { ...styles.remCheck, ...done ? styles.remCheckOn : {} },
         role: "checkbox",
-        "aria-checked": it.done,
-        "aria-label": it.text
+        "aria-checked": done,
+        "aria-label": it.text || "To-do"
       },
-      it.done && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13, color: "var(--bg)" })
-    ), /* @__PURE__ */ React.createElement(
+      done && /* @__PURE__ */ React.createElement("span", { style: styles.remCheckDot })
+    ),
+    /* @__PURE__ */ React.createElement("div", { style: styles.remBody }, editing ? /* @__PURE__ */ React.createElement(
       "input",
       {
-        ref: (el) => {
-          if (el) textInputRefs.current[it.id] = el;
-          else delete textInputRefs.current[it.id];
-        },
+        ref: inputRef,
         value: it.text,
-        onChange: (e) => updateText(it.id, e.target.value),
+        enterKeyHint: "next",
+        onChange: (e) => onText(e.target.value),
         onKeyDown: (e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            if (!it.text.trim()) {
-              deleteItem(it.id);
-              if (e.target && e.target.blur) e.target.blur();
-            } else {
-              insertAfter(it.id);
-            }
+            onEnter(e);
           }
         },
-        onBlur: () => {
-          if (!it.text.trim()) deleteItem(it.id);
-          else if (onFieldBlur) onFieldBlur();
-        },
-        style: { ...styles.todoTextInput, ...it.done ? styles.todoTextDone : {} }
+        onBlur: onEndEdit,
+        style: { ...styles.remInput, ...done ? styles.remTextDone : {} }
       }
-    ), draggable && /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(it.id), style: styles.todoDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 14, color: "var(--dim)" }))), /* @__PURE__ */ React.createElement("button", { onClick: () => deleteItem(it.id), style: styles.todoDeleteBtn }, "Delete"));
+    ) : /* @__PURE__ */ React.createElement("div", { onClick: () => {
+      if (!closeSwipe()) onStartEdit();
+    }, style: { ...styles.remText, ...done ? styles.remTextDone : {} } }, it.text || "\xA0"), songTitle && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: (e) => {
+      e.stopPropagation();
+      if (!closeSwipe() && onOpenSong) onOpenSong();
+    }, style: styles.remSong }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 12, color: "var(--gold)" }), /* @__PURE__ */ React.createElement("span", { style: styles.remSongName }, songTitle)), it.note ? /* @__PURE__ */ React.createElement("div", { style: styles.remNote }, it.note) : null, editing && chips),
+    /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Details", onMouseDown: (e) => e.preventDefault(), onClick: () => {
+      if (!closeSwipe()) onInfo();
+    }, style: styles.remInfo }, /* @__PURE__ */ React.createElement(Icon, { name: "info", size: 20, color: "var(--gold)" }))
+  ), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onDelete, style: styles.remDelete, tabIndex: open ? 0 : -1 }, "Delete"));
+}
+function TodoSongPicker({ currentSongId, allowNone, onPick, onClose }) {
+  const ctx = React.useContext(TodoContext) || {};
+  const swipe = useSwipeBackPopup(onClose);
+  const [q, setQ] = useState("");
+  const songs = ctx.songs || [];
+  const byId = useMemo(() => Object.fromEntries(songs.map((s) => [s.id, s])), [songs]);
+  const norm = (t) => (t || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "'");
+  const match = (s) => !q.trim() || norm(s.title).indexOf(norm(q.trim())) !== -1;
+  const groups = [];
+  const used = /* @__PURE__ */ new Set();
+  (ctx.setlistGroups || []).forEach((g) => {
+    const list = g.ids.map((id) => byId[id]).filter((s) => s && !used.has(s.id));
+    list.forEach((s) => used.add(s.id));
+    const shown = list.filter(match);
+    if (shown.length) groups.push({ name: g.name, songs: shown });
+  });
+  const rest = songs.filter((s) => !used.has(s.id) && match(s)).sort((a, b) => (a.title || "").localeCompare(b.title || "", void 0, { sensitivity: "base" }));
+  if (rest.length) groups.push({ name: groups.length ? "All other songs" : "All songs", songs: rest });
+  const tick = /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 18, color: "var(--gold)" });
+  return /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetShade, ...styles.remShadeFixed }, onClick: onClose, "data-todo-picker": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...styles.sheetTall, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetHead, ...styles.remSheetHead } }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetTitle }, "Song"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, style: styles.remSheetClose, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 20, color: "var(--dim)" }))), /* @__PURE__ */ React.createElement("label", { style: styles.remSearch }, /* @__PURE__ */ React.createElement(Icon, { name: "search", size: 16, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("input", { value: q, onChange: (e) => setQ(e.target.value), "aria-label": "Search songs", style: styles.remSearchInput })), /* @__PURE__ */ React.createElement("div", { style: styles.sheetScroll }, allowNone && !q.trim() && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => onPick(null), style: { ...styles.remPickRow, ...styles.remPickFirst, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "No song"), !currentSongId && tick), groups.map((g) => /* @__PURE__ */ React.createElement("div", { key: g.name }, /* @__PURE__ */ React.createElement("div", { style: styles.remPickSection }, g.name), g.songs.map((s) => /* @__PURE__ */ React.createElement("button", { type: "button", key: s.id, onClick: () => onPick(s.id), style: styles.remPickRow }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, s.title || "Untitled"), currentSongId === s.id && tick)))), groups.length === 0 && q.trim() && /* @__PURE__ */ React.createElement("div", { style: styles.manualLinkHint }, "No song matches."))));
+}
+function TodoDetailsSheet({ item, songTitle, focusNote, canMove, canRemoveSong, showOpenSong, onPatch, onPickSong, onOpenSong, onRemoveSong, onDelete, onClose }) {
+  const swipe = useSwipeBackPopup(onClose);
+  const noteRef = useRef(null);
+  useEffect(() => {
+    if (focusNote && noteRef.current) noteRef.current.focus();
+  }, []);
+  return /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetShade, ...styles.remShadeFixed }, onClick: onClose, "data-todo-details": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheet, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.sheetHead, ...styles.remSheetHead } }, /* @__PURE__ */ React.createElement("div", { style: styles.sheetTitle }, "Details"), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onClose, style: styles.remSheetClose, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 20, color: "var(--dim)" }))), /* @__PURE__ */ React.createElement("div", { style: styles.remBox }, /* @__PURE__ */ React.createElement("input", { value: item.text, onChange: (e) => onPatch({ text: e.target.value }), "aria-label": "To-do", style: styles.remBoxInput }), /* @__PURE__ */ React.createElement("textarea", { ref: noteRef, value: item.note || "", onChange: (e) => onPatch({ note: e.target.value }), "aria-label": "Note", rows: 3, style: styles.remBoxNote })), canMove && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.remBoxLabel }, "Song"), /* @__PURE__ */ React.createElement("div", { style: styles.remBox }, songTitle ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onPickSong, style: styles.remBoxRow }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, songTitle), /* @__PURE__ */ React.createElement(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" })), showOpenSong && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onOpenSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--gold)" } }, "Open song"), canRemoveSong && /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onRemoveSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--dim)" } }, "Remove song")) : /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onPickSong, style: { ...styles.remBoxRow, color: "var(--gold)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, "Add to a song")))), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: onDelete, style: styles.remBoxDelete }, "Delete to-do")));
+}
+function useTodoTyping(initial) {
+  const [editingId, setEditingId] = useState(initial || null);
+  const inputs = useRef({});
+  function inputRef(id) {
+    return (el) => {
+      if (el) inputs.current[id] = el;
+      else delete inputs.current[id];
+    };
   }
-  return /* @__PURE__ */ React.createElement("div", { style: styles.todoList }, activeItems.map((it) => renderRow(it, true)), /* @__PURE__ */ React.createElement("button", { onClick: addItem, style: styles.todoAddBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 15, color: "var(--dim)" }), "Add to-do"), hiddenCount > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${hiddenCount})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map((it) => renderRow(it, false)))));
+  function edit(id, beforeFocus) {
+    flushNow(() => {
+      if (beforeFocus) beforeFocus();
+      setEditingId(id);
+    });
+    const el = inputs.current[id];
+    if (el) {
+      el.focus();
+      try {
+        el.setSelectionRange(el.value.length, el.value.length);
+      } catch (e) {
+      }
+    }
+  }
+  return { editingId, setEditingId, inputRef, edit };
+}
+function useRecentlyCompleted() {
+  const [recent, setRecent] = useState(() => /* @__PURE__ */ new Set());
+  function mark(id, nowDone) {
+    setRecent((prev) => {
+      const next = new Set(prev);
+      if (nowDone) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (nowDone) setTimeout(() => setRecent((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    }), 2e3);
+  }
+  return [recent, mark];
+}
+function toggledItem(it) {
+  const done = !it.done;
+  return { ...it, done, completedAt: done ? (/* @__PURE__ */ new Date()).toISOString() : null };
+}
+function TodoList({ items, onChange, onFieldBlur, field, songId }) {
+  const ctx = React.useContext(TodoContext);
+  const list = items || [];
+  const member = field ? memberForTodoField(field) : null;
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [recent, markRecent] = useRecentlyCompleted();
+  const [firstEdit] = useState(() => {
+    if (todoEditRequest && list.some((x) => x.id === todoEditRequest)) {
+      const id = todoEditRequest;
+      todoEditRequest = null;
+      return id;
+    }
+    return null;
+  });
+  const typing = useTodoTyping(firstEdit);
+  const [sheet, setSheet] = useState(null);
+  const sheetRef = useRef(null);
+  sheetRef.current = sheet;
+  const listRef = useRef(list);
+  listRef.current = list;
+  useEffect(() => {
+    const now = Date.now();
+    const stale = new Set(list.filter((it) => it.done && it.completedAt && now - new Date(it.completedAt).getTime() > TODO_AUTO_CLEAR_MS).map((it) => it.id));
+    if (stale.size > 0) onChange(list.filter((it) => !stale.has(it.id)));
+  }, []);
+  const hidden = ctx && ctx.duplicates ? ctx.duplicates(field) : null;
+  const visible = hidden ? list.filter((it) => !hidden.has(songId + ":" + it.id)) : list;
+  const activeItems = visible.filter((it) => !it.done || recent.has(it.id));
+  const completedItems = visible.filter((it) => it.done && !recent.has(it.id));
+  const hold = useHoldReorder(activeItems.map((it) => it.id), (ids) => {
+    const cur = listRef.current;
+    const byId = Object.fromEntries(cur.map((it) => [it.id, it]));
+    const moved = new Set(ids);
+    onChange([...ids.map((id) => byId[id]).filter(Boolean), ...cur.filter((it) => !moved.has(it.id))]);
+    if (onFieldBlur) onFieldBlur();
+  });
+  function patch(id, p) {
+    onChange(listRef.current.map((it) => it.id === id ? { ...it, ...p } : it));
+  }
+  function remove(id) {
+    onChange(listRef.current.filter((it) => it.id !== id));
+    if (onFieldBlur) onFieldBlur();
+  }
+  function toggle(it) {
+    onChange(listRef.current.map((x) => x.id === it.id ? toggledItem(x) : x));
+    markRecent(it.id, !it.done);
+    if (onFieldBlur) onFieldBlur();
+  }
+  function addAfter(id) {
+    const item = newTodoItem();
+    typing.edit(item.id, () => {
+      const cur = listRef.current;
+      const i = id ? cur.findIndex((x) => x.id === id) : -1;
+      const next = [...cur];
+      next.splice(i === -1 ? cur.length : i + 1, 0, item);
+      onChange(next);
+    });
+  }
+  function endEdit(it) {
+    if (sheetRef.current && sheetRef.current.id === it.id) return;
+    typing.setEditingId((cur) => cur === it.id ? null : cur);
+    const now = listRef.current.find((x) => x.id === it.id);
+    if (now && !now.text.trim()) remove(it.id);
+    else if (onFieldBlur) onFieldBlur();
+  }
+  function closeSheet() {
+    const s = sheetRef.current;
+    setSheet(null);
+    if (!s) return;
+    const now = listRef.current.find((x) => x.id === s.id);
+    if (now && !now.text.trim() && !now.note) remove(s.id);
+    else if (onFieldBlur) onFieldBlur();
+  }
+  function renderRow(it) {
+    return /* @__PURE__ */ React.createElement(
+      TodoRow,
+      {
+        key: it.id,
+        it,
+        rowRef: hold.rowRef(it.id),
+        hold: it.done ? {} : hold.bind(it.id),
+        dragging: hold.dragId === it.id,
+        editing: typing.editingId === it.id,
+        inputRef: typing.inputRef(it.id),
+        onStartEdit: () => typing.edit(it.id),
+        onText: (text) => patch(it.id, { text }),
+        onEnter: (e) => {
+          if (!it.text.trim()) {
+            remove(it.id);
+            if (e.target && e.target.blur) e.target.blur();
+          } else addAfter(it.id);
+        },
+        onEndEdit: () => endEdit(it),
+        onToggle: () => toggle(it),
+        onInfo: () => setSheet({ kind: "details", id: it.id }),
+        onDelete: () => remove(it.id)
+      }
+    );
+  }
+  const sheetItem = sheet ? list.find((x) => x.id === sheet.id) : null;
+  const canMove = !!(ctx && ctx.moveTodo && member && songId);
+  const songTitle = ctx && ctx.songs ? (ctx.songs.find((s) => s.id === songId) || {}).title || "Untitled" : null;
+  return /* @__PURE__ */ React.createElement("div", { style: styles.todoList }, activeItems.map(renderRow), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => addAfter(null), style: styles.remNewRow }, /* @__PURE__ */ React.createElement("span", { style: styles.remPlus }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 13, color: "var(--bg)", style: { strokeWidth: 3 } })), "New to-do"), completedItems.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completedItems.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map(renderRow))), sheet && sheet.kind === "details" && sheetItem && /* @__PURE__ */ React.createElement(
+    TodoDetailsSheet,
+    {
+      item: sheetItem,
+      songTitle,
+      focusNote: sheet.focusNote,
+      canMove,
+      canRemoveSong: canMove && !!ctx.generalAvailable,
+      showOpenSong: false,
+      onPatch: (p) => patch(sheetItem.id, p),
+      onPickSong: () => setSheet({ kind: "picker", id: sheetItem.id }),
+      onRemoveSong: () => {
+        setSheet(null);
+        ctx.moveTodo(member, sheetItem, songId, null);
+      },
+      onDelete: () => {
+        setSheet(null);
+        remove(sheetItem.id);
+      },
+      onClose: closeSheet
+    }
+  ), sheet && sheet.kind === "picker" && sheetItem && /* @__PURE__ */ React.createElement(
+    TodoSongPicker,
+    {
+      currentSongId: songId,
+      allowNone: !!(ctx && ctx.generalAvailable),
+      onPick: (to) => {
+        setSheet(null);
+        typing.setEditingId(null);
+        if ((to || null) !== songId) ctx.moveTodo(member, sheetItem, songId, to);
+      },
+      onClose: () => setSheet({ kind: "details", id: sheetItem.id })
+    }
+  ));
 }
 function Metronome({ bpm, onSetBpm }) {
   const [running, setRunning] = useState(true);
@@ -7264,7 +7853,7 @@ function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange,
     );
   }
   if (def.type === "todoList") {
-    return /* @__PURE__ */ React.createElement(TodoList, { items: song[def.id] || [], onChange: (next) => onChange({ [def.id]: next }), onFieldBlur });
+    return /* @__PURE__ */ React.createElement(TodoList, { items: song[def.id] || [], onChange: (next) => onChange({ [def.id]: next }), onFieldBlur, field: def.id, songId: song.id });
   }
   if (def.type === "textarea") {
     return /* @__PURE__ */ React.createElement(
@@ -7662,200 +8251,193 @@ function DriveReviewScreen({ songs, onUpdateSong, duplicates, ambiguous, unmatch
     )
   );
 }
-function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onClose, onOpenSong }) {
+function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onClose, onOpenSong, generalItems, generalAvailable, onSetGeneral, onMoveTodo }) {
+  const member = memberForTodoField(personField);
+  const general = generalItems || [];
   const [showCompleted, setShowCompleted] = useState(false);
-  const [recentlyCompleted, setRecentlyCompleted] = useState(() => /* @__PURE__ */ new Set());
-  const rowRefs = useRef({});
-  const outerRowRefs = useRef({});
-  const grip = useRef({});
+  const [recent, markRecent] = useRecentlyCompleted();
+  const typing = useTodoTyping();
+  const [sheet, setSheet] = useState(null);
+  const sheetRef = useRef(null);
+  sheetRef.current = sheet;
+  const keepRef = useRef(null);
   const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose);
-  const dragging = useRef(null);
-  const hoverIndex = useRef(null);
-  const flat = useMemo(() => {
+  const songsRef = useRef(songs);
+  songsRef.current = songs;
+  const generalRef = useRef(general);
+  generalRef.current = general;
+  const hidden = useMemo(() => todoDuplicateCopies(songs, general, personField), [songs, general, personField]);
+  const songItems = useMemo(() => {
     const out = [];
     songs.forEach((s) => {
-      (s[personField] || []).forEach((it) => out.push({ ...it, songId: s.id, songTitle: s.title || "Untitled" }));
+      (s[personField] || []).forEach((it) => {
+        if (!hidden.has(s.id + ":" + it.id)) out.push({ it, songId: s.id, songTitle: s.title || "Untitled" });
+      });
     });
     out.sort((a, b) => {
-      const ap = typeof a.priority === "number" ? a.priority : Infinity;
-      const bp = typeof b.priority === "number" ? b.priority : Infinity;
-      if (ap === bp) return 0;
-      return ap - bp;
+      const ap = typeof a.it.priority === "number" ? a.it.priority : Infinity;
+      const bp = typeof b.it.priority === "number" ? b.it.priority : Infinity;
+      return ap === bp ? 0 : ap - bp;
     });
     return out;
-  }, [songs, personField]);
+  }, [songs, personField, hidden]);
+  const generalEntries = useMemo(() => general.filter((it) => !hidden.has("general:" + it.id)).map((it) => ({ it, songId: null, songTitle: null })), [general, hidden]);
   useEffect(() => {
     const now = Date.now();
+    const stale = (it) => it.done && it.completedAt && now - new Date(it.completedAt).getTime() > TODO_AUTO_CLEAR_MS;
     songs.forEach((s) => {
-      const current = s[personField] || [];
-      const stale = current.filter((it) => it.done && it.completedAt && now - new Date(it.completedAt).getTime() > TODO_AUTO_CLEAR_MS);
-      if (stale.length > 0) {
-        const staleIds = new Set(stale.map((it) => it.id));
-        onUpdateSong(s.id, { [personField]: current.filter((it) => !staleIds.has(it.id)) });
-      }
+      const cur = s[personField] || [];
+      if (cur.some(stale)) onUpdateSong(s.id, { [personField]: cur.filter((it) => !stale(it)) });
     });
+    if (generalAvailable && member && general.some(stale)) onSetGeneral(member, general.filter((it) => !stale(it)));
   }, []);
-  const activeItems = useMemo(() => flat.filter((it) => !it.done || recentlyCompleted.has(it.id)), [flat, recentlyCompleted]);
-  const completedItems = useMemo(() => flat.filter((it) => it.done && !recentlyCompleted.has(it.id)), [flat, recentlyCompleted]);
-  const hiddenCount = completedItems.length;
-  function patchItem(item, updater) {
-    const song = songs.find((s) => s.id === item.songId);
-    if (!song) return;
-    const current = song[personField] || [];
-    const next = current.map((it) => it.id === item.id ? updater(it) : it);
-    onUpdateSong(item.songId, { [personField]: next });
+  const isActive = (e) => !e.it.done || recent.has(e.it.id);
+  const activeGeneral = generalEntries.filter(isActive);
+  const activeSongs = songItems.filter(isActive);
+  const completed = [...generalEntries, ...songItems].filter((e) => !isActive(e)).sort((a, b) => String(b.it.completedAt || "").localeCompare(String(a.it.completedAt || "")));
+  function listAt(songId) {
+    if (!songId) return generalRef.current;
+    const s = songsRef.current.find((x) => x.id === songId);
+    return s && s[personField] || [];
   }
-  function toggleDone(item) {
-    const nextDone = !item.done;
-    patchItem(item, (it) => ({ ...it, done: nextDone, completedAt: nextDone ? (/* @__PURE__ */ new Date()).toISOString() : null }));
-    setRecentlyCompleted((prev) => {
-      const next = new Set(prev);
-      if (nextDone) next.add(item.id);
-      else next.delete(item.id);
-      return next;
+  function setListAt(songId, next) {
+    if (!songId) onSetGeneral(member, next);
+    else onUpdateSong(songId, { [personField]: next });
+  }
+  function find(id) {
+    const g = generalRef.current.find((x) => x.id === id);
+    if (g) return { it: g, songId: null };
+    for (const s of songsRef.current) {
+      const it = (s[personField] || []).find((x) => x.id === id);
+      if (it) return { it, songId: s.id, songTitle: s.title || "Untitled" };
+    }
+    return null;
+  }
+  function patch(id, p) {
+    const f = find(id);
+    if (f) setListAt(f.songId, listAt(f.songId).map((x) => x.id === id ? { ...x, ...p } : x));
+  }
+  function remove(id) {
+    const f = find(id);
+    if (f) setListAt(f.songId, listAt(f.songId).filter((x) => x.id !== id));
+  }
+  function toggle(e) {
+    setListAt(e.songId, listAt(e.songId).map((x) => x.id === e.it.id ? toggledItem(x) : x));
+    markRecent(e.it.id, !e.it.done);
+  }
+  function addAfter(songId, afterId) {
+    const item = newTodoItem();
+    typing.edit(item.id, () => {
+      const cur = listAt(songId);
+      const i = afterId ? cur.findIndex((x) => x.id === afterId) : -1;
+      const next = [...cur];
+      next.splice(i === -1 ? cur.length : i + 1, 0, item);
+      setListAt(songId, next);
     });
-    if (nextDone) {
-      setTimeout(() => {
-        setRecentlyCompleted((prev) => {
-          const next = new Set(prev);
-          next.delete(item.id);
-          return next;
-        });
-      }, 2e3);
-    }
   }
-  function deleteItem(item) {
-    const song = songs.find((s) => s.id === item.songId);
-    if (!song) return;
-    const next = (song[personField] || []).filter((it) => it.id !== item.id);
-    onUpdateSong(item.songId, { [personField]: next });
+  function newTodo() {
+    if (generalAvailable) addAfter(null, null);
+    else setSheet({ kind: "newPicker" });
   }
-  function swipeHandlers(id) {
-    return {
-      onPointerDown: (e) => {
-        grip.current[id] = { startX: e.clientX, swiping: true };
+  function endEdit(id) {
+    if (keepRef.current === id || sheetRef.current && sheetRef.current.id === id) return;
+    typing.setEditingId((cur) => cur === id ? null : cur);
+    const f = find(id);
+    if (f && !f.it.text.trim() && !f.it.note) remove(id);
+  }
+  function closeSheet() {
+    const s = sheetRef.current;
+    setSheet(null);
+    keepRef.current = null;
+    if (!s || !s.id) return;
+    const f = find(s.id);
+    if (f && !f.it.text.trim() && !f.it.note) remove(s.id);
+  }
+  const holdGeneral = useHoldReorder(activeGeneral.map((e) => e.it.id), (ids) => {
+    const cur = generalRef.current;
+    const byId = Object.fromEntries(cur.map((it) => [it.id, it]));
+    const moved = new Set(ids);
+    onSetGeneral(member, [...ids.map((id) => byId[id]).filter(Boolean), ...cur.filter((it) => !moved.has(it.id))]);
+  });
+  const holdSongs = useHoldReorder(activeSongs.map((e) => e.it.id), (ids) => {
+    const where = Object.fromEntries(activeSongs.map((e) => [e.it.id, e.songId]));
+    const bySong = {};
+    ids.forEach((id, i) => {
+      const sid = where[id];
+      if (!sid) return;
+      (bySong[sid] = bySong[sid] || {})[id] = i;
+    });
+    Object.keys(bySong).forEach((sid) => {
+      const pr = bySong[sid];
+      setListAt(sid, listAt(sid).map((it) => Object.prototype.hasOwnProperty.call(pr, it.id) ? { ...it, priority: pr[it.id] } : it));
+    });
+  });
+  const chips = (e) => /* @__PURE__ */ React.createElement("div", { style: styles.remChips, "data-no-hold": "" }, /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      type: "button",
+      onPointerDown: () => {
+        keepRef.current = e.it.id;
       },
-      onPointerMove: (e) => {
-        const g = grip.current[id];
-        if (!g || !g.swiping) return;
-        const dx = Math.min(0, Math.max(-70, e.clientX - g.startX));
-        const el = rowRefs.current[id];
-        if (el) el.style.transform = `translateX(${dx}px)`;
-        g.lastDx = dx;
+      onMouseDown: (ev) => ev.preventDefault(),
+      onClick: () => setSheet({ kind: "picker", id: e.it.id }),
+      style: { ...styles.remChip, ...styles.remChipGold }
+    },
+    /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 12, color: "var(--gold)" }),
+    e.songId ? "Change song" : "Song"
+  ), /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      type: "button",
+      onPointerDown: () => {
+        keepRef.current = e.it.id;
       },
-      onPointerUp: () => {
-        const g = grip.current[id];
-        if (!g) return;
-        g.swiping = false;
-        const el = rowRefs.current[id];
-        if (el) el.style.transform = `translateX(${g.lastDx < -35 ? -70 : 0}px)`;
-      }
-    };
-  }
-  function startDrag(id) {
-    return (e) => {
-      dragging.current = id;
-      hoverIndex.current = activeItems.findIndex((it) => it.id === id);
-      e.preventDefault();
-      e.stopPropagation();
-    };
-  }
-  useEffect(() => {
-    function handleMove(e) {
-      if (dragging.current === null) return;
-      activeItems.forEach((it, i) => {
-        const el = outerRowRefs.current[it.id];
-        if (!el) return;
-        el.style.borderTopColor = "transparent";
-        const rect = el.getBoundingClientRect();
-        if (e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          hoverIndex.current = i;
-          el.style.borderTopColor = "var(--gold)";
-        }
-      });
-    }
-    function handleUp() {
-      if (dragging.current === null) return;
-      const fromIndex = activeItems.findIndex((it) => it.id === dragging.current);
-      const toIndex = hoverIndex.current;
-      dragging.current = null;
-      hoverIndex.current = null;
-      Object.values(outerRowRefs.current).forEach((el) => {
-        if (el) el.style.borderTopColor = "transparent";
-      });
-      if (toIndex === null || toIndex === fromIndex || fromIndex === -1) return;
-      const reordered = [...activeItems];
-      const [moved] = reordered.splice(fromIndex, 1);
-      reordered.splice(toIndex > fromIndex ? toIndex - 1 : toIndex, 0, moved);
-      const bySong = {};
-      reordered.forEach((it, i) => {
-        if (!bySong[it.songId]) bySong[it.songId] = [];
-        bySong[it.songId].push({ id: it.id, priority: i });
-      });
-      Object.keys(bySong).forEach((songId) => {
-        const song = songs.find((s) => s.id === songId);
-        if (!song) return;
-        const priorityById = {};
-        bySong[songId].forEach((x) => {
-          priorityById[x.id] = x.priority;
-        });
-        const current = song[personField] || [];
-        const next = current.map((it) => it.id in priorityById ? { ...it, priority: priorityById[it.id] } : it);
-        onUpdateSong(songId, { [personField]: next });
-      });
-    }
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-    return () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-    };
-  }, [activeItems, songs, personField]);
-  function renderTodoRow(it, draggable) {
+      onMouseDown: (ev) => ev.preventDefault(),
+      onClick: () => setSheet({ kind: "details", id: e.it.id, focusNote: true }),
+      style: styles.remChip
+    },
+    "Note"
+  ));
+  function renderRow(e, hold) {
+    const it = e.it;
     return /* @__PURE__ */ React.createElement(
-      "div",
+      TodoRow,
       {
         key: it.id,
-        ref: (el) => {
-          if (el) outerRowRefs.current[it.id] = el;
-          else delete outerRowRefs.current[it.id];
+        it,
+        rowRef: hold ? hold.rowRef(it.id) : void 0,
+        hold: hold && !it.done ? hold.bind(it.id) : {},
+        dragging: !!hold && hold.dragId === it.id,
+        editing: typing.editingId === it.id,
+        inputRef: typing.inputRef(it.id),
+        onStartEdit: () => typing.edit(it.id),
+        onText: (text) => patch(it.id, { text }),
+        onEnter: (ev) => {
+          if (!it.text.trim()) {
+            remove(it.id);
+            if (ev.target && ev.target.blur) ev.target.blur();
+          } else addAfter(e.songId, it.id);
         },
-        style: styles.todoRow
-      },
-      /* @__PURE__ */ React.createElement(
-        "div",
-        {
-          ref: (el) => {
-            if (el) rowRefs.current[it.id] = el;
-            else delete rowRefs.current[it.id];
-          },
-          style: styles.todoRowInner,
-          ...swipeHandlers(it.id)
-        },
-        /* @__PURE__ */ React.createElement(
-          "span",
-          {
-            onClick: () => toggleDone(it),
-            style: { ...styles.todoCheck, ...it.done ? styles.todoCheckDone : {} },
-            role: "checkbox",
-            "aria-checked": it.done,
-            "aria-label": it.text
-          },
-          it.done && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13, color: "var(--bg)" })
-        ),
-        /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement(
-          "button",
-          {
-            onClick: () => onOpenSong(it.songId),
-            style: { ...styles.todoScreenSongLabel, fontSize: 16.5, fontWeight: 500, lineHeight: 1.25, marginTop: 0, display: "block" }
-          },
-          it.songTitle
-        ), /* @__PURE__ */ React.createElement("div", { style: { ...styles.todoTextInput, ...it.done ? styles.todoTextDone : {}, fontSize: 13, lineHeight: 1.4, padding: 0, marginTop: 3 } }, it.text)),
-        draggable && /* @__PURE__ */ React.createElement("span", { onPointerDown: startDrag(it.id), style: styles.todoDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ React.createElement(Icon, { name: "grip", size: 14, color: "var(--dim)" }))
-      ),
-      /* @__PURE__ */ React.createElement("button", { onClick: () => deleteItem(it), style: styles.todoDeleteBtn }, "Delete")
+        onEndEdit: () => endEdit(it.id),
+        onToggle: () => toggle(e),
+        onInfo: () => setSheet({ kind: "details", id: it.id }),
+        onDelete: () => remove(it.id),
+        songTitle: e.songTitle,
+        onOpenSong: e.songId ? () => onOpenSong(e.songId) : void 0,
+        chips: chips(e)
+      }
     );
   }
+  const sheetEntry = sheet && sheet.id ? find(sheet.id) : null;
+  const canMove = !!(onMoveTodo && member);
+  function moveTo(entry, to) {
+    setSheet(null);
+    typing.setEditingId(null);
+    keepRef.current = null;
+    if ((to || null) !== (entry.songId || null)) onMoveTodo(member, entry.it, entry.songId, to);
+  }
+  const groupHead = (name, n) => /* @__PURE__ */ React.createElement("div", { style: styles.remGroupHead }, /* @__PURE__ */ React.createElement("span", { style: styles.remGroupName }, name), /* @__PURE__ */ React.createElement("span", { style: styles.remGroupCount }, n));
+  const nothing = activeGeneral.length === 0 && activeSongs.length === 0;
   return /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -7867,10 +8449,57 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
       },
       onTouchStart: handleSwipeStart,
       onPointerDown: handleSwipeStart,
-      onWheel: handleWheel
+      onWheel: handleWheel,
+      "data-todo-screen": ""
     },
     /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, "My To-Dos")),
-    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody }, activeItems.map((it) => renderTodoRow(it, true)), activeItems.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenEmpty }, "Nothing here."), hiddenCount > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${hiddenCount})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map((it) => renderTodoRow(it, false)))))
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody, "data-todo-scroll": "" }, generalAvailable && /* @__PURE__ */ React.createElement("div", { style: styles.remGroup, "data-todo-group": "general" }, groupHead("General", activeGeneral.filter((e) => !e.it.done).length), activeGeneral.map((e) => renderRow(e, holdGeneral))), /* @__PURE__ */ React.createElement("div", { style: styles.remGroup, "data-todo-group": "songs" }, groupHead("Song to-dos", activeSongs.filter((e) => !e.it.done).length), activeSongs.map((e) => renderRow(e, holdSongs))), nothing && /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenEmpty }, "Nothing here."), completed.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completed.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completed.map((e) => renderRow(e, null))))),
+    /* @__PURE__ */ React.createElement("div", { style: styles.remFooter }, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: newTodo, style: styles.remFooterBtn }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.remPlus, ...styles.remPlusBig } }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 14, color: "var(--bg)", style: { strokeWidth: 3 } })), "New to-do")),
+    sheet && sheet.kind === "details" && sheetEntry && /* @__PURE__ */ React.createElement(
+      TodoDetailsSheet,
+      {
+        item: sheetEntry.it,
+        songTitle: sheetEntry.songTitle || null,
+        focusNote: sheet.focusNote,
+        canMove,
+        canRemoveSong: !!generalAvailable,
+        showOpenSong: !!sheetEntry.songId,
+        onPatch: (p) => patch(sheetEntry.it.id, p),
+        onPickSong: () => setSheet({ kind: "picker", id: sheetEntry.it.id, back: "details" }),
+        onOpenSong: () => {
+          setSheet(null);
+          onOpenSong(sheetEntry.songId);
+        },
+        onRemoveSong: () => moveTo(sheetEntry, null),
+        onDelete: () => {
+          setSheet(null);
+          keepRef.current = null;
+          remove(sheetEntry.it.id);
+        },
+        onClose: closeSheet
+      }
+    ),
+    sheet && sheet.kind === "picker" && sheetEntry && /* @__PURE__ */ React.createElement(
+      TodoSongPicker,
+      {
+        currentSongId: sheetEntry.songId,
+        allowNone: !!generalAvailable,
+        onPick: (to) => moveTo(sheetEntry, to),
+        onClose: () => sheet.back ? setSheet({ kind: "details", id: sheetEntry.it.id }) : closeSheet()
+      }
+    ),
+    sheet && sheet.kind === "newPicker" && /* @__PURE__ */ React.createElement(
+      TodoSongPicker,
+      {
+        currentSongId: null,
+        allowNone: false,
+        onPick: (to) => {
+          setSheet(null);
+          if (to) addAfter(to, null);
+        },
+        onClose: () => setSheet(null)
+      }
+    )
   );
 }
 function fieldLabel(field) {
@@ -7883,6 +8512,7 @@ function fieldLabel(field) {
   if (field === "tempo") return "Tempo";
   if (field === "timeSig") return "Time signature";
   if (field === "chordsLyrics") return "Lyrics (old)";
+  if (field === "generalTodos") return "General to-dos";
   var def = BUILTIN_SECTION_DEFS.find(function(d) {
     return d.id === field;
   });
@@ -7968,7 +8598,7 @@ function UndoHistoryModal({ songId, songTitle, onUndo, onClose }) {
     ) : /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "var(--ready)", fontWeight: 600, marginTop: 6, fontFamily: "var(--display)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 11, color: "var(--ready)", style: { marginRight: 2, verticalAlign: "-1px" } }), " Undone")));
   }))));
 }
-function GlobalUndoHistoryModal({ onUndo, onClose }) {
+function GlobalUndoHistoryModal({ onUndo, onUndoGeneral, onClose }) {
   const swipe = useSwipeBackPopup(onClose);
   const [entries, setEntries] = useState(null);
   const [undoing, setUndoing] = useState(null);
@@ -7984,6 +8614,16 @@ function GlobalUndoHistoryModal({ onUndo, onClose }) {
   }, []);
   function handleUndo(entry) {
     setUndoing(entry.id);
+    if (entry.target_type === "todos") {
+      if (Array.isArray(entry.old_value) && onUndoGeneral) onUndoGeneral(entry.target_id, entry.old_value);
+      setUndone(function(prev) {
+        var next = new Set(prev);
+        next.add(entry.id);
+        return next;
+      });
+      setUndoing(null);
+      return;
+    }
     var revertPatch = { id: entry.target_id };
     revertPatch[entry.field] = entry.old_value;
     onUndo(revertPatch);
@@ -7999,7 +8639,7 @@ function GlobalUndoHistoryModal({ onUndo, onClose }) {
     e.stopPropagation();
   } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 15, color: "var(--dim)", style: { marginRight: 6, verticalAlign: "-2px" } }), "Recent Edits"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: { ...styles.metaIconBtn, padding: 4 }, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 16, color: "var(--dim)" }))), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflowY: "auto", margin: "0 -6px", padding: "0 6px" } }, entries === null ? /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, /* @__PURE__ */ React.createElement(Icon, { name: "loader", size: 18, color: "var(--dim)", className: "spin" })) : !hasEntries ? /* @__PURE__ */ React.createElement("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, "No recent edits.") : entries.map(function(entry) {
     var isUndone = undone.has(entry.id);
-    return /* @__PURE__ */ React.createElement("div", { key: entry.id, style: { borderBottom: "1px solid var(--line)", padding: "10px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: "var(--text)", fontFamily: "var(--display)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.target_name || "Unknown song", " \u2014 ", fieldLabel(entry.field)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--dim)", marginTop: 2 } }, entry.who ? entry.who + " \xB7 " : "", timeAgo(entry.created_at)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--dim)", marginTop: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--needs)", fontFamily: "var(--mono)", fontSize: 11 } }, "\u2212"), " ", /* @__PURE__ */ React.createElement("span", { style: { opacity: 0.7 } }, valuePreview(entry.old_value))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--dim)", marginTop: 1 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--ready)", fontFamily: "var(--mono)", fontSize: 11 } }, "+"), " ", /* @__PURE__ */ React.createElement("span", { style: { opacity: 0.7 } }, valuePreview(entry.new_value)))), !isUndone ? /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { key: entry.id, style: { borderBottom: "1px solid var(--line)", padding: "10px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: "var(--text)", fontFamily: "var(--display)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.target_name || "Unknown song", " \u2014 ", fieldLabel(entry.field)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--dim)", marginTop: 2 } }, entry.who ? entry.who + " \xB7 " : "", timeAgo(entry.created_at)), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--dim)", marginTop: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--needs)", fontFamily: "var(--mono)", fontSize: 11 } }, "\u2212"), " ", /* @__PURE__ */ React.createElement("span", { style: { opacity: 0.7 } }, valuePreview(entry.old_value))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, color: "var(--dim)", marginTop: 1 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--ready)", fontFamily: "var(--mono)", fontSize: 11 } }, "+"), " ", /* @__PURE__ */ React.createElement("span", { style: { opacity: 0.7 } }, valuePreview(entry.new_value)))), entry.target_type === "todos" && !Array.isArray(entry.old_value) ? null : !isUndone ? /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: function() {
@@ -8474,8 +9114,13 @@ function SongDetail({
           "button",
           {
             onClick: () => {
-              onChange({ [def.id]: [{ id: uid(), text: "", done: false, completedAt: null }] });
-              setCollapsed((prev) => ({ ...prev, [id]: false }));
+              const item = newTodoItem();
+              todoEditRequest = item.id;
+              flushNow(() => {
+                onChange({ [def.id]: [item] });
+                setCollapsed((prev) => ({ ...prev, [id]: false }));
+              });
+              focusTodoInput(item.id);
             },
             style: styles.todoInlineAddBtn
           },
@@ -9074,6 +9719,48 @@ const rawStyles = {
   todoScreenTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 17, color: "var(--text)" },
   todoScreenBody: { flex: 1, overflowY: "auto", padding: "4px 14px 24px" },
   todoScreenSongLabel: { fontSize: 11.5, color: "var(--gold)", marginTop: 1, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer" },
+  // 2.2.0 to-dos, iOS Reminders style (TodoRow, TodoSongPicker, TodoDetailsSheet)
+  remRow: { position: "relative", overflow: "hidden" },
+  remInner: { position: "relative", zIndex: 1, display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 2px 0", background: "var(--bg)", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" },
+  remCheck: { width: 22, height: 22, borderRadius: "50%", border: "1.5px solid var(--dim)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1, cursor: "pointer", boxSizing: "border-box" },
+  remCheckOn: { border: "1.5px solid var(--gold)" },
+  remCheckDot: { width: 12, height: 12, borderRadius: "50%", background: "var(--gold)" },
+  remBody: { flex: 1, minWidth: 0, paddingBottom: 10, borderBottom: "1px solid var(--line)" },
+  remText: { fontSize: 16.5, lineHeight: 1.3, color: "var(--text)", cursor: "text", overflowWrap: "anywhere" },
+  remTextDone: { color: "var(--dim)" },
+  remInput: { display: "block", width: "100%", background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 16.5, lineHeight: 1.3, padding: 0, margin: 0, fontFamily: "var(--body)", userSelect: "text", WebkitUserSelect: "text" },
+  remSong: { display: "flex", alignItems: "center", gap: 5, maxWidth: "100%", background: "none", border: "none", padding: 0, marginTop: 3, color: "var(--gold)", fontSize: 13, lineHeight: 1.3, textAlign: "left", cursor: "pointer", fontFamily: "var(--body)" },
+  remSongName: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+  remNote: { fontSize: 13, color: "var(--dim)", marginTop: 3, lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" },
+  remInfo: { background: "none", border: "none", padding: 0, display: "flex", flexShrink: 0, marginTop: 1, cursor: "pointer" },
+  remDelete: { position: "absolute", top: 0, right: 0, height: "100%", width: 70, background: "var(--needs)", color: "#fff", border: "none", fontSize: 13, cursor: "pointer" },
+  remChips: { display: "flex", gap: 8, marginTop: 9 },
+  remChip: { display: "flex", alignItems: "center", gap: 5, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 14, color: "var(--text)", fontSize: 13, padding: "5px 11px", cursor: "pointer", fontFamily: "var(--body)" },
+  remChipGold: { color: "var(--gold)", border: "1px solid rgba(227,168,59,0.45)" },
+  remNewRow: { display: "flex", alignItems: "center", gap: 12, background: "none", border: "none", color: "var(--gold)", fontSize: 16.5, padding: "11px 2px 12px", cursor: "pointer", fontFamily: "var(--body)", textAlign: "left" },
+  remPlus: { width: 22, height: 22, borderRadius: "50%", background: "var(--gold)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  remPlusBig: { width: 24, height: 24 },
+  remGroup: { marginTop: 14 },
+  remGroupHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "6px 2px 4px" },
+  remGroupName: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 20.5, color: "var(--gold)", letterSpacing: "0.01em" },
+  remGroupCount: { fontFamily: "var(--mono)", fontWeight: 500, fontSize: 13, color: "var(--dim)" },
+  remFooter: { borderTop: "1px solid var(--line)", background: "var(--bg)", padding: "12px 16px 14px", display: "flex", flexShrink: 0 },
+  remFooterBtn: { display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", color: "var(--gold)", fontWeight: 600, fontSize: 16.5, padding: 0, cursor: "pointer", fontFamily: "var(--body)" },
+  remShadeFixed: { position: "fixed" },
+  remSheetHead: { display: "flex", alignItems: "center", justifyContent: "space-between" },
+  remSheetClose: { background: "none", border: "none", display: "flex", padding: 4, cursor: "pointer" },
+  remSearch: { display: "flex", alignItems: "center", gap: 8, margin: "2px 8px 10px", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "7px 12px", flexShrink: 0 },
+  remSearchInput: { flex: 1, minWidth: 0, background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 16, padding: "2px 0", fontFamily: "var(--body)" },
+  remPickSection: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.12em", color: "var(--dim)", padding: "12px 8px 6px" },
+  remPickRow: { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", boxShadow: "inset 0 1px 0 var(--line)", color: "var(--text)", fontSize: 16, fontFamily: "var(--body)", padding: "6px 8px", minHeight: 44.5, cursor: "pointer" },
+  remPickFirst: { boxShadow: "none" },
+  remBox: { background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 12, margin: "0 8px 12px", overflow: "hidden", flexShrink: 0 },
+  remBoxInput: { display: "block", width: "100%", background: "none", border: "none", outline: "none", color: "var(--text)", fontSize: 16.5, padding: "12px 14px", fontFamily: "var(--body)" },
+  remBoxNote: { display: "block", width: "100%", background: "none", border: "none", boxShadow: "inset 0 1px 0 var(--line)", outline: "none", color: "var(--text)", fontSize: 16, lineHeight: 1.45, padding: "12px 14px", minHeight: 84, resize: "none", fontFamily: "var(--body)" },
+  remBoxLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.12em", color: "var(--dim)", padding: "2px 22px 6px" },
+  remBoxRow: { display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", background: "none", border: "none", color: "var(--text)", fontSize: 16, padding: "12px 14px", cursor: "pointer", fontFamily: "var(--body)" },
+  remBoxRowLine: { boxShadow: "inset 0 1px 0 var(--line)" },
+  remBoxDelete: { margin: "6px 8px 0", background: "none", border: "1px solid rgba(217,112,74,0.5)", borderRadius: 12, color: "var(--needs)", fontSize: 16, padding: 12, cursor: "pointer", fontFamily: "var(--body)", flexShrink: 0 },
   todoScreenEmpty: { color: "var(--dim)", fontSize: 14, padding: "20px 2px", textAlign: "center" },
   driveReviewBody: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" },
   driveReviewScroll: { flex: 1, minHeight: 0, overflowY: "auto", WebkitOverflowScrolling: "touch", padding: "4px 14px 16px" },
