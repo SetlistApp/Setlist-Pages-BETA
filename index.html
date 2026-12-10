@@ -815,7 +815,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.2.0-beta1";
+const APP_VERSION = "2.2.0-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1258,6 +1258,32 @@ function todoDuplicateCopies(songs, generalList, field) {
     });
   });
   return hide;
+}
+function todoPriority(it) {
+  return it && typeof it.priority === "number" && isFinite(it.priority) ? it.priority : Infinity;
+}
+function sortTodoEntries(entries) {
+  return entries.map((e, i) => [e, i]).sort((a, b) => {
+    const pa = todoPriority(a[0].it), pb = todoPriority(b[0].it);
+    return pa === pb ? a[1] - b[1] : pa < pb ? -1 : 1;
+  }).map((x) => x[0]);
+}
+function todoPriorityBetween(prev, next) {
+  if (prev === null && next === null) return 0;
+  if (prev === null) return isFinite(next) ? next - 1 : null;
+  if (next === null) return isFinite(prev) ? prev + 1 : null;
+  if (!isFinite(prev) || !isFinite(next) || !(prev < next)) return null;
+  const m = (prev + next) / 2;
+  return m > prev && m < next ? m : null;
+}
+function todoMovedId(before, after) {
+  let i = 0;
+  while (i < after.length && before[i] === after[i]) i++;
+  if (i >= after.length) return null;
+  const up = after[i];
+  const rest = before.filter((x) => x !== up);
+  const test = [...rest.slice(0, i), up, ...rest.slice(i)];
+  return test.join("\0") === after.join("\0") ? up : before[i];
 }
 async function deleteSetlistFromSupabase(id) {
   var client = getSupabaseClient();
@@ -3447,6 +3473,7 @@ function App() {
     if (!field) return;
     const moved = { id: item.id, text: item.text || "", done: !!item.done, completedAt: item.completedAt || null, movedAt: (/* @__PURE__ */ new Date()).toISOString() };
     if (item.note) moved.note = item.note;
+    if (typeof item.priority === "number") moved.priority = item.priority;
     const songNow = (id) => (songsRef.current || []).find((s) => s.id === id);
     const gen = () => general.listsRef.current && general.listsRef.current[member] || [];
     if (toSongId) {
@@ -6694,6 +6721,26 @@ function useHoldReorder(ids, onReorder) {
   }, []);
   return { bind, rowRef, dragId };
 }
+function TodoBlankRow({ onStart }) {
+  return /* @__PURE__ */ React.createElement("div", { style: styles.remRow, "data-todo-blank": "" }, /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      style: { ...styles.remInner, ...styles.remBlankInner },
+      onClick: onStart,
+      role: "button",
+      tabIndex: 0,
+      "aria-label": "New to-do",
+      onKeyDown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onStart();
+        }
+      }
+    },
+    /* @__PURE__ */ React.createElement("span", { style: styles.remCheck }),
+    /* @__PURE__ */ React.createElement("div", { style: { ...styles.remBody, ...styles.remBlankBody } })
+  ));
+}
 function TodoRow({ it, rowRef, hold, dragging, editing, inputRef, onStartEdit, onText, onEnter, onEndEdit, onToggle, onInfo, onDelete, songTitle, onOpenSong, chips }) {
   const innerRef = useRef(null);
   const sw = useRef(null);
@@ -6987,7 +7034,7 @@ function TodoList({ items, onChange, onFieldBlur, field, songId }) {
   const sheetItem = sheet ? list.find((x) => x.id === sheet.id) : null;
   const canMove = !!(ctx && ctx.moveTodo && member && songId);
   const songTitle = ctx && ctx.songs ? (ctx.songs.find((s) => s.id === songId) || {}).title || "Untitled" : null;
-  return /* @__PURE__ */ React.createElement("div", { style: styles.todoList }, activeItems.map(renderRow), /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => addAfter(null), style: styles.remNewRow }, /* @__PURE__ */ React.createElement("span", { style: styles.remPlus }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 13, color: "var(--bg)", style: { strokeWidth: 3 } })), "New to-do"), completedItems.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completedItems.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map(renderRow))), sheet && sheet.kind === "details" && sheetItem && /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: styles.todoList }, activeItems.map(renderRow), /* @__PURE__ */ React.createElement(TodoBlankRow, { onStart: () => addAfter(null) }), completedItems.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completedItems.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map(renderRow))), sheet && sheet.kind === "details" && sheetItem && /* @__PURE__ */ React.createElement(
     TodoDetailsSheet,
     {
       item: sheetItem,
@@ -8267,21 +8314,20 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
   const generalRef = useRef(general);
   generalRef.current = general;
   const hidden = useMemo(() => todoDuplicateCopies(songs, general, personField), [songs, general, personField]);
-  const songItems = useMemo(() => {
+  const entries = useMemo(() => {
     const out = [];
+    general.forEach((it) => {
+      if (!hidden.has("general:" + it.id)) out.push({ it, songId: null, songTitle: null });
+    });
     songs.forEach((s) => {
       (s[personField] || []).forEach((it) => {
         if (!hidden.has(s.id + ":" + it.id)) out.push({ it, songId: s.id, songTitle: s.title || "Untitled" });
       });
     });
-    out.sort((a, b) => {
-      const ap = typeof a.it.priority === "number" ? a.it.priority : Infinity;
-      const bp = typeof b.it.priority === "number" ? b.it.priority : Infinity;
-      return ap === bp ? 0 : ap - bp;
-    });
-    return out;
-  }, [songs, personField, hidden]);
-  const generalEntries = useMemo(() => general.filter((it) => !hidden.has("general:" + it.id)).map((it) => ({ it, songId: null, songTitle: null })), [general, hidden]);
+    return sortTodoEntries(out);
+  }, [songs, general, personField, hidden]);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   useEffect(() => {
     const now = Date.now();
     const stale = (it) => it.done && it.completedAt && now - new Date(it.completedAt).getTime() > TODO_AUTO_CLEAR_MS;
@@ -8292,9 +8338,10 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
     if (generalAvailable && member && general.some(stale)) onSetGeneral(member, general.filter((it) => !stale(it)));
   }, []);
   const isActive = (e) => !e.it.done || recent.has(e.it.id);
-  const activeGeneral = generalEntries.filter(isActive);
-  const activeSongs = songItems.filter(isActive);
-  const completed = [...generalEntries, ...songItems].filter((e) => !isActive(e)).sort((a, b) => String(b.it.completedAt || "").localeCompare(String(a.it.completedAt || "")));
+  const active = entries.filter(isActive);
+  const completed = entries.filter((e) => !isActive(e)).sort((a, b) => String(b.it.completedAt || "").localeCompare(String(a.it.completedAt || "")));
+  const activeRef = useRef(active);
+  activeRef.current = active;
   function listAt(songId) {
     if (!songId) return generalRef.current;
     const s = songsRef.current.find((x) => x.id === songId);
@@ -8325,19 +8372,39 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
     setListAt(e.songId, listAt(e.songId).map((x) => x.id === e.it.id ? toggledItem(x) : x));
     markRecent(e.it.id, !e.it.done);
   }
-  function addAfter(songId, afterId) {
-    const item = newTodoItem();
-    typing.edit(item.id, () => {
-      const cur = listAt(songId);
-      const i = afterId ? cur.findIndex((x) => x.id === afterId) : -1;
-      const next = [...cur];
-      next.splice(i === -1 ? cur.length : i + 1, 0, item);
-      setListAt(songId, next);
+  function place(entry, order, isNew) {
+    const k = order.indexOf(entry);
+    const p = todoPriorityBetween(k > 0 ? todoPriority(order[k - 1].it) : null, k < order.length - 1 ? todoPriority(order[k + 1].it) : null);
+    const want = {};
+    if (p !== null) want[entry.it.id] = p;
+    else order.forEach((e, i) => {
+      if (todoPriority(e.it) !== i) want[e.it.id] = i;
+    });
+    const lists = {};
+    order.forEach((e) => {
+      if (Object.prototype.hasOwnProperty.call(want, e.it.id)) lists[e.songId || ""] = true;
+    });
+    if (isNew) lists[entry.songId || ""] = true;
+    Object.keys(lists).forEach((key) => {
+      const sid = key || null;
+      let next = listAt(sid).map((it) => Object.prototype.hasOwnProperty.call(want, it.id) ? { ...it, priority: want[it.id] } : it);
+      if (isNew && (entry.songId || null) === sid) next = [...next, { ...entry.it, priority: want[entry.it.id] }];
+      setListAt(sid, next);
     });
   }
-  function newTodo() {
-    if (generalAvailable) addAfter(null, null);
-    else setSheet({ kind: "newPicker" });
+  function addAfter(after, songId) {
+    const sid = generalAvailable ? null : songId || after && after.songId || null;
+    if (!sid && !generalAvailable) {
+      setSheet({ kind: "newPicker" });
+      return;
+    }
+    const entry = { it: newTodoItem(), songId: sid, songTitle: null };
+    typing.edit(entry.it.id, () => {
+      const order = activeRef.current.filter((e) => !e.it.done);
+      const i = after ? order.findIndex((e) => e.it.id === after.it.id) : -1;
+      order.splice(i === -1 ? order.length : i + 1, 0, entry);
+      place(entry, order, true);
+    });
   }
   function endEdit(id) {
     if (keepRef.current === id || sheetRef.current && sheetRef.current.id === id) return;
@@ -8353,24 +8420,13 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
     const f = find(s.id);
     if (f && !f.it.text.trim() && !f.it.note) remove(s.id);
   }
-  const holdGeneral = useHoldReorder(activeGeneral.map((e) => e.it.id), (ids) => {
-    const cur = generalRef.current;
-    const byId = Object.fromEntries(cur.map((it) => [it.id, it]));
-    const moved = new Set(ids);
-    onSetGeneral(member, [...ids.map((id) => byId[id]).filter(Boolean), ...cur.filter((it) => !moved.has(it.id))]);
-  });
-  const holdSongs = useHoldReorder(activeSongs.map((e) => e.it.id), (ids) => {
-    const where = Object.fromEntries(activeSongs.map((e) => [e.it.id, e.songId]));
-    const bySong = {};
-    ids.forEach((id, i) => {
-      const sid = where[id];
-      if (!sid) return;
-      (bySong[sid] = bySong[sid] || {})[id] = i;
-    });
-    Object.keys(bySong).forEach((sid) => {
-      const pr = bySong[sid];
-      setListAt(sid, listAt(sid).map((it) => Object.prototype.hasOwnProperty.call(pr, it.id) ? { ...it, priority: pr[it.id] } : it));
-    });
+  const hold = useHoldReorder(active.map((e) => e.it.id), (ids) => {
+    const before = activeRef.current.map((e) => e.it.id);
+    const movedId = todoMovedId(before, ids);
+    if (!movedId) return;
+    const byId = Object.fromEntries(activeRef.current.map((e) => [e.it.id, e]));
+    const order = ids.map((id) => byId[id]).filter((e) => e && (!e.it.done || e.it.id === movedId));
+    place(byId[movedId], order, false);
   });
   const chips = (e) => /* @__PURE__ */ React.createElement("div", { style: styles.remChips, "data-no-hold": "" }, /* @__PURE__ */ React.createElement(
     "button",
@@ -8398,16 +8454,16 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
     },
     "Note"
   ));
-  function renderRow(e, hold) {
+  function renderRow(e, canHold) {
     const it = e.it;
     return /* @__PURE__ */ React.createElement(
       TodoRow,
       {
         key: it.id,
         it,
-        rowRef: hold ? hold.rowRef(it.id) : void 0,
-        hold: hold && !it.done ? hold.bind(it.id) : {},
-        dragging: !!hold && hold.dragId === it.id,
+        rowRef: canHold ? hold.rowRef(it.id) : void 0,
+        hold: canHold && !it.done ? hold.bind(it.id) : {},
+        dragging: canHold && hold.dragId === it.id,
         editing: typing.editingId === it.id,
         inputRef: typing.inputRef(it.id),
         onStartEdit: () => typing.edit(it.id),
@@ -8416,7 +8472,7 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
           if (!it.text.trim()) {
             remove(it.id);
             if (ev.target && ev.target.blur) ev.target.blur();
-          } else addAfter(e.songId, it.id);
+          } else addAfter(e, e.songId);
         },
         onEndEdit: () => endEdit(it.id),
         onToggle: () => toggle(e),
@@ -8436,8 +8492,6 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
     keepRef.current = null;
     if ((to || null) !== (entry.songId || null)) onMoveTodo(member, entry.it, entry.songId, to);
   }
-  const groupHead = (name, n) => /* @__PURE__ */ React.createElement("div", { style: styles.remGroupHead }, /* @__PURE__ */ React.createElement("span", { style: styles.remGroupName }, name), /* @__PURE__ */ React.createElement("span", { style: styles.remGroupCount }, n));
-  const nothing = activeGeneral.length === 0 && activeSongs.length === 0;
   return /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -8453,8 +8507,7 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
       "data-todo-screen": ""
     },
     /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, "My To-Dos")),
-    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody, "data-todo-scroll": "" }, generalAvailable && /* @__PURE__ */ React.createElement("div", { style: styles.remGroup, "data-todo-group": "general" }, groupHead("General", activeGeneral.filter((e) => !e.it.done).length), activeGeneral.map((e) => renderRow(e, holdGeneral))), /* @__PURE__ */ React.createElement("div", { style: styles.remGroup, "data-todo-group": "songs" }, groupHead("Song to-dos", activeSongs.filter((e) => !e.it.done).length), activeSongs.map((e) => renderRow(e, holdSongs))), nothing && /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenEmpty }, "Nothing here."), completed.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completed.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completed.map((e) => renderRow(e, null))))),
-    /* @__PURE__ */ React.createElement("div", { style: styles.remFooter }, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: newTodo, style: styles.remFooterBtn }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.remPlus, ...styles.remPlusBig } }, /* @__PURE__ */ React.createElement(Icon, { name: "plus", size: 14, color: "var(--bg)", style: { strokeWidth: 3 } })), "New to-do")),
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody, "data-todo-scroll": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.remOneList, "data-todo-list": "" }, active.map((e) => renderRow(e, true)), /* @__PURE__ */ React.createElement(TodoBlankRow, { onStart: () => addAfter(null, null) })), completed.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completed.length})`), showCompleted && /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ React.createElement("div", { style: styles.todoCompletedLabel }, "Completed"), completed.map((e) => renderRow(e, false))))),
     sheet && sheet.kind === "details" && sheetEntry && /* @__PURE__ */ React.createElement(
       TodoDetailsSheet,
       {
@@ -8495,7 +8548,7 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
         allowNone: false,
         onPick: (to) => {
           setSheet(null);
-          if (to) addAfter(to, null);
+          if (to) addAfter(null, to);
         },
         onClose: () => setSheet(null)
       }
@@ -9737,16 +9790,10 @@ const rawStyles = {
   remChips: { display: "flex", gap: 8, marginTop: 9 },
   remChip: { display: "flex", alignItems: "center", gap: 5, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 14, color: "var(--text)", fontSize: 13, padding: "5px 11px", cursor: "pointer", fontFamily: "var(--body)" },
   remChipGold: { color: "var(--gold)", border: "1px solid rgba(227,168,59,0.45)" },
-  remNewRow: { display: "flex", alignItems: "center", gap: 12, background: "none", border: "none", color: "var(--gold)", fontSize: 16.5, padding: "11px 2px 12px", cursor: "pointer", fontFamily: "var(--body)", textAlign: "left" },
-  remPlus: { width: 22, height: 22, borderRadius: "50%", background: "var(--gold)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  remPlusBig: { width: 24, height: 24 },
-  remGroup: { marginTop: 14 },
-  remGroupHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", padding: "6px 2px 4px" },
-  remGroupName: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 20.5, color: "var(--gold)", letterSpacing: "0.01em" },
-  remGroupCount: { fontFamily: "var(--mono)", fontWeight: 500, fontSize: 13, color: "var(--dim)" },
-  remFooter: { borderTop: "1px solid var(--line)", background: "var(--bg)", padding: "12px 16px 14px", display: "flex", flexShrink: 0 },
-  remFooterBtn: { display: "flex", alignItems: "center", gap: 8, background: "none", border: "none", color: "var(--gold)", fontWeight: 600, fontSize: 16.5, padding: 0, cursor: "pointer", fontFamily: "var(--body)" },
   remShadeFixed: { position: "fixed" },
+  remOneList: { marginTop: 8 },
+  remBlankInner: { cursor: "text" },
+  remBlankBody: { minHeight: 31.5, boxSizing: "border-box" },
   remSheetHead: { display: "flex", alignItems: "center", justifyContent: "space-between" },
   remSheetClose: { background: "none", border: "none", display: "flex", padding: 4, cursor: "pointer" },
   remSearch: { display: "flex", alignItems: "center", gap: 8, margin: "2px 8px 10px", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "7px 12px", flexShrink: 0 },
