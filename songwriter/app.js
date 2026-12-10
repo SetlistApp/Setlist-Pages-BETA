@@ -65,6 +65,7 @@
       word: null,            // word shown in the word sheet
       wordTrail: [],         // words looked up before it from inside the sheet (for ‹ Back)
       wordTab: 'rhymes',     // 'rhymes' | 'syn' | 'ant' | 'def' | 'rel'
+      wordTall: false,       // word sheet dragged up to full height (it opens at half, so the lyrics stay in view)
       strict: 1,             // rhyme strictness: 0 Perfect, 1 Family, 2 Vowel
       showHidden: false,     // Synonyms/Antonyms: vulgar words shown at the bottom
       showAll: {},           // word-sheet tabs showing everything, not just the first batch: { rhymes: true }
@@ -645,8 +646,8 @@
       const back = state.wordTrail.length
         ? `<button class="sw-wback" data-act="word-back">‹ ${esc(state.wordTrail[state.wordTrail.length - 1])}</button>` : '';
       const body = state.wordTab === 'rhymes' ? rhymesTab() : state.wordTab === 'def' ? meaningTab() : state.wordTab === 'rel' ? relatedTab() : wordsTab(state.wordTab);
-      return `<div class="sw-dimmer" data-act="close-sheet"></div>
-        <div class="sw-sheet sw-wsheet">
+      return `<div class="sw-dimmer sw-dimmer-clear" data-act="close-sheet"></div>
+        <div class="sw-sheet sw-wsheet${state.wordTall ? ' sw-tall' : ''}">
           <div class="sw-sheet-head" data-sheet-grab><div class="sw-grab"></div>
             ${back}
             <div class="sw-whead"><b class="sw-keepcase">${esc(state.word)}</b>${syl ? `<span>${syl} syllable${syl > 1 ? 's' : ''}</span>` : ''}<button class="sw-x" data-act="close-sheet" aria-label="Close">✕</button></div>
@@ -737,8 +738,9 @@
           </div>
         </div>`;
       }
-      el.innerHTML = `<div class="sw-app sw-${mode}">${page}${sheet()}</div>`;
+      el.innerHTML = `<div class="sw-app sw-${mode}${state.sheet === 'word' ? ' sw-wordopen' : ''}">${page}${sheet()}</div>`;
       if (state.area === 'lyrics') editor.afterRender();
+      keepWordLineInView();
       lockPageScroll(!!state.sheet);
 
       // Keep the fretboard/keyboard scrolled where it was; start the piano at middle C.
@@ -779,7 +781,7 @@
     function act(name, arg, data) {
       switch (name) {
         case 'open-sheet': state.sheet = 'pick'; break;
-        case 'close-sheet': state.sheet = null; break;
+        case 'close-sheet': state.sheet = null; state.wordTall = false; break;
         case 'pick-key': state.tonic = T.keyChoices(state.scaleId)[+arg].note; break;
         case 'swap-spelling': {
           const cur = T.keyChoices(state.scaleId)[state.tonic.pc];
@@ -1027,6 +1029,31 @@
     let lockedScrollY = null;
 
     // While the pop-up is open, pin the page so swiping on the pop-up can't scroll it.
+    /** The word sheet covers the bottom half: scroll the lyrics so the line the word came from sits just
+        above it, to read the word in context (2.2.0). `state.wordLine` is set when it's opened. */
+    function keepWordLineInView() {
+      const ln = state.wordLine;
+      state.wordLine = null;
+      if (ln == null || state.sheet !== 'word') return;
+      const mirror = el.querySelector('.sw-mirror'), sheetEl = el.querySelector('.sw-wsheet');
+      const line = mirror && mirror.children[ln];
+      if (!line || !sheetEl) return;
+      let sc = line.parentElement;
+      while (sc && sc !== document.body && sc !== document.documentElement) {
+        const o = root.getComputedStyle(sc).overflowY;
+        if ((o === 'auto' || o === 'scroll') && sc.scrollHeight > sc.clientHeight) break;
+        sc = sc.parentElement;
+      }
+      const r = line.getBoundingClientRect(), sheetTop = root.innerHeight - sheetEl.offsetHeight;
+      const by = r.bottom - (sheetTop - 24);   // > 0: hidden behind the sheet
+      const above = sc && sc !== document.body && sc !== document.documentElement ? sc.getBoundingClientRect().top : 0;
+      const up = r.top - (above + 12);          // < 0: scrolled off the top
+      const move = by > 0 ? by : up < 0 ? up : 0;
+      if (!move) return;
+      if (sc && sc !== document.body && sc !== document.documentElement) sc.scrollTop += move;
+      else if (lockedScrollY !== null) { lockedScrollY += move; document.body.style.top = `-${lockedScrollY}px`; }
+    }
+
     function lockPageScroll(lock) {
       const body = document.body;
       if (lock && lockedScrollY === null) {
@@ -1042,19 +1069,41 @@
     el.addEventListener('pointerdown', (e) => {
       if (!e.target.closest('[data-sheet-grab]')) return;
       const sheetEl = el.querySelector('.sw-sheet');
-      sheetDrag = { y0: e.clientY, t0: Date.now(), dy: 0, sheetEl, dimEl: el.querySelector('.sw-dimmer') };
+      const word = sheetEl.classList.contains('sw-wsheet');
+      sheetDrag = { y0: e.clientY, t0: Date.now(), dy: 0, sheetEl, dimEl: el.querySelector('.sw-dimmer'), word, h0: sheetEl.offsetHeight };
       sheetEl.style.transition = 'none';
     });
     on(document, 'pointermove', (e) => {
       if (!sheetDrag) return;
-      sheetDrag.dy = Math.max(0, e.clientY - sheetDrag.y0);   // only follows the finger downward
+      const raw = e.clientY - sheetDrag.y0;
+      // The word sheet also follows the finger up (to full height); other sheets only downward.
+      sheetDrag.dy = sheetDrag.word ? raw : Math.max(0, raw);
+      if (sheetDrag.dy < 0) {
+        sheetDrag.sheetEl.style.transform = '';
+        sheetDrag.sheetEl.style.height = Math.min(root.innerHeight * 0.88, sheetDrag.h0 - sheetDrag.dy) + 'px';
+        return;
+      }
+      sheetDrag.sheetEl.style.height = '';
       sheetDrag.sheetEl.style.transform = `translateY(${sheetDrag.dy}px)`;
       sheetDrag.dimEl.style.opacity = String(Math.max(0, 1 - sheetDrag.dy / 400));
     });
     function endSheetDrag() {
       if (!sheetDrag) return;
-      const { dy, t0, sheetEl, dimEl } = sheetDrag;
+      const { dy, t0, sheetEl, dimEl, word } = sheetDrag;
       sheetDrag = null;
+      if (word && dy < 0) {   // pulled up: full height if it went far enough (or was flicked)
+        sheetEl.style.height = '';
+        if (-dy > 60 || (-dy > 30 && -dy / Math.max(1, Date.now() - t0) > 0.5)) { state.wordTall = true; suppressClick = true; setTimeout(() => { suppressClick = false; }, 400); render(); }
+        return;
+      }
+      if (word && state.wordTall && (dy > 90 || (dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5))) {   // full → half
+        sheetEl.style.transform = '';
+        state.wordTall = false;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 400);
+        render();
+        return;
+      }
       const fast = dy > 30 && dy / Math.max(1, Date.now() - t0) > 0.5;   // a quick flick also closes it
       sheetEl.style.transition = 'transform 0.18s ease-out';
       dimEl.style.transition = 'opacity 0.18s ease-out';
@@ -1062,12 +1111,35 @@
         sheetEl.style.transform = 'translateY(100%)';
         dimEl.style.opacity = '0';
         suppressClick = true;
-        setTimeout(() => { suppressClick = false; state.sheet = null; render(); }, 180);
+        setTimeout(() => { suppressClick = false; state.sheet = null; state.wordTall = false; render(); }, 180);
       } else {
         sheetEl.style.transform = '';
         dimEl.style.opacity = '';
       }
     }
+    // Touch monitors that send a one-finger drag as scrolling (Alex's Mac, 2.2.0): a scroll on the word
+    // sheet's top bar moves it like a drag. Finger up (deltaY > 0) = full height; finger down = half,
+    // then closed. One step per scroll (it ends 200 ms after the last event).
+    let sheetWheel = null;
+    on(el, 'wheel', (e) => {
+      const head = e.target.closest && e.target.closest('[data-sheet-grab]');
+      const sheetEl = head && head.closest('.sw-wsheet');
+      if (!sheetEl && !sheetWheel) return;
+      e.preventDefault();
+      if (!sheetWheel) sheetWheel = { dy: 0, done: false, timer: null };
+      const w = sheetWheel;
+      clearTimeout(w.timer);
+      w.timer = setTimeout(() => { if (sheetWheel === w) sheetWheel = null; }, 200);
+      if (w.done) return;
+      w.dy += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      if (w.dy > 60 && !state.wordTall) { w.done = true; state.wordTall = true; render(); }
+      else if (w.dy < -90) {
+        w.done = true;
+        if (state.wordTall) state.wordTall = false;
+        else state.sheet = null;
+        render();
+      }
+    }, { passive: false });
     on(document, 'pointerup', endSheetDrag);
     on(document, 'pointercancel', endSheetDrag);
 

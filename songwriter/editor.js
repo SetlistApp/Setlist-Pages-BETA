@@ -851,6 +851,8 @@
         case 'ed-word': {
           var ta = box();
           var w = ta ? wordAtCursor(ta) : barWord;
+          // The line it's on, so the app can keep it in view above the half-height word sheet.
+          if (ta) state.wordLine = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
           if (w) ctx.openWord(w, d.arg);
           break;
         }

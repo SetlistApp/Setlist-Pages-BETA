@@ -259,7 +259,12 @@
 .sw-wd.sw-t-family { border-style: dashed; border-color: #5d5a62; }
 
 /* ---------- Word sheet ---------- */
-.sw-wsheet { height: 82vh; }   /* same height on every tab, so buttons don't jump around */
+/* Same height on every tab, so buttons don't jump around. Opens at half the screen with the lyrics
+   undimmed above it, so you can see the words in context (2.2.0, Alex); drag it up for full height. */
+.sw-wsheet { height: 50vh; }
+.sw-wsheet.sw-tall { height: 82vh; }
+.sw-dimmer.sw-dimmer-clear { background: transparent; }
+.sw-app.sw-wordopen { padding-bottom: 50vh; }   /* room to scroll the last lines up above the sheet */
 .sw-wback { color: var(--sw-gold); font-size: 13px; padding: 2px 0 6px; }
 .sw-whead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .sw-whead b { font-family: var(--sw-display); font-weight: 600; font-size: 28px; line-height: 1.1; overflow-wrap: anywhere; }

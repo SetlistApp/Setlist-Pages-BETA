@@ -370,6 +370,150 @@ function useCloseMenuOnOutsideClick(isOpen, onClose) {
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [isOpen, onClose]);
 }
+function useSwipeTabs(rootRef, followRef, onStep) {
+  const stepRef = useRef(onStep);
+  stepRef.current = onStep;
+  const st = useRef(null);
+  const wheel = useRef(null);
+  function blocked(target) {
+    const root2 = rootRef.current;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return true;
+    for (let n = target; n && n !== root2 && n.nodeType === 1; n = n.parentElement) {
+      if (n.hasAttribute("data-swipe-ignore") || n.hasAttribute("data-todo-row") || n.hasAttribute("data-todo-blank")) return true;
+      const cs = window.getComputedStyle(n);
+      if (cs.position === "fixed") return true;
+      if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && n.scrollWidth > n.clientWidth + 1) return true;
+    }
+    return !root2 || !root2.contains(target);
+  }
+  function follow(dx) {
+    const el = followRef.current;
+    if (!el) return;
+    el.style.transition = dx ? "none" : "transform 0.18s ease";
+    el.style.transform = dx ? "translateX(" + Math.max(-90, Math.min(90, dx * 0.35)) + "px)" : "";
+  }
+  function finish(dx, dt) {
+    follow(0);
+    const fast = Math.abs(dx) > 30 && Math.abs(dx) / Math.max(1, dt) > 0.4;
+    if (Math.abs(dx) > 70 || fast) stepRef.current(dx < 0 ? 1 : -1);
+  }
+  function move(x, y, e) {
+    const g = st.current;
+    if (!g) return;
+    const dx = x - g.x0, dy = y - g.y0;
+    if (!g.on) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 12) return;
+      if (Math.abs(dy) > Math.abs(dx) * 1.2) {
+        end();
+        return;
+      }
+      g.on = true;
+      if (g.kind === "ptr") {
+        document.body.style.userSelect = "none";
+        const sel = window.getSelection && window.getSelection();
+        if (sel) sel.removeAllRanges();
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    g.dx = dx;
+    follow(dx);
+  }
+  function onTouchMove(e) {
+    const t = e.touches && e.touches[0];
+    if (t) move(t.clientX, t.clientY, e);
+  }
+  function onPtrMove(e) {
+    if (st.current && e.pointerId === st.current.id) move(e.clientX, e.clientY, e);
+  }
+  function onUp(e) {
+    const g = st.current;
+    if (!g || g.kind === "ptr" && e.pointerId !== g.id) return;
+    end();
+    if (!g.on) return;
+    if (g.kind === "ptr") {
+      const swallow = (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+    }
+    finish(g.dx || 0, Date.now() - g.t0);
+  }
+  function end() {
+    const g = st.current;
+    st.current = null;
+    window.removeEventListener("touchmove", onTouchMove);
+    window.removeEventListener("touchend", onUp);
+    window.removeEventListener("touchcancel", onUp);
+    window.removeEventListener("pointermove", onPtrMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+    document.body.style.userSelect = "";
+    if (g && g.on && !g.done) follow(0);
+  }
+  function onTouchStart(e) {
+    const native = e.nativeEvent || e;
+    if (native._swipeClaimed || st.current || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (t.clientX <= 30 || blocked(e.target)) return;
+    st.current = { kind: "touch", x0: t.clientX, y0: t.clientY, t0: Date.now(), on: false };
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", onUp);
+    window.addEventListener("touchcancel", onUp);
+  }
+  function onPointerDown(e) {
+    const native = e.nativeEvent || e;
+    if (e.pointerType === "touch" || e.button !== 0 || native._swipeClaimed || st.current) return;
+    const tag = e.target.tagName;
+    if (e.clientX <= 60 || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || blocked(e.target)) return;
+    st.current = { kind: "ptr", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(), on: false };
+    window.addEventListener("pointermove", onPtrMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+  useEffect(() => {
+    const root2 = rootRef.current;
+    if (!root2) return void 0;
+    function onWheel(e) {
+      if (e.ctrlKey || e._swipeClaimed) return;
+      let w = wheel.current;
+      if (!w) {
+        if (e.clientX <= 60 || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || blocked(e.target)) return;
+        w = wheel.current = { dx: 0, dy: 0, done: false, timer: null, t0: Date.now() };
+      }
+      clearTimeout(w.timer);
+      w.timer = setTimeout(() => {
+        if (!w.done) follow(0);
+        if (wheel.current === w) wheel.current = null;
+      }, 200);
+      e.preventDefault();
+      if (w.done) return;
+      const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      w.dx -= e.deltaX * k;
+      w.dy += Math.abs(e.deltaY * k);
+      if (w.dy > 30 && w.dy > Math.abs(w.dx) * 1.2) {
+        w.done = true;
+        follow(0);
+        return;
+      }
+      follow(w.dx);
+      if (Math.abs(w.dx) > 80) {
+        w.done = true;
+        follow(0);
+        stepRef.current(w.dx < 0 ? 1 : -1);
+      }
+    }
+    root2.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      root2.removeEventListener("wheel", onWheel);
+      if (wheel.current) clearTimeout(wheel.current.timer);
+      end();
+    };
+  }, []);
+  return { onTouchStart, onPointerDown };
+}
 function useSwipeToClose(onClose, fromButtons) {
   const [swipeX, setSwipeX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -815,7 +959,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.2.0-beta2";
+const APP_VERSION = "2.2.0-beta3";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -2118,6 +2262,10 @@ function App() {
   const [showViewPicker, setShowViewPicker] = useState(false);
   const [activeTab, setActiveTab] = useState("Setlist");
   const [query, setQuery] = useState("");
+  const clearSearch = () => {
+    setQuery("");
+    if (searchInputRef.current) searchInputRef.current.blur();
+  };
   const searchInputRef = useRef(null);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
@@ -4164,6 +4312,11 @@ function App() {
       lastSaveError
     }
   ), /* @__PURE__ */ React.createElement(OverviewTabs, { activeTab, counts: tabCounts, onPick: (t) => {
+    if (query.trim()) {
+      clearSearch();
+      setActiveTab(t);
+      return;
+    }
     if (t === activeTab) {
       const el = document.querySelector("[data-list]");
       if (el) el.scrollTo({ top: 0, behavior: "smooth" });
@@ -4268,7 +4421,8 @@ function App() {
     {
       groups: searchGroups.map((g) => ({ label: g.label, songs: g.songs, onAdd: g.addable ? (id) => addSongsToShow([id], null) : null })),
       viewId: activeViewId,
-      onOpen: setOpenId
+      onOpen: setOpenId,
+      onBlank: clearSearch
     }
   ) : activeTab === "Setlist" && setlistMode === "grid" ? /* @__PURE__ */ React.createElement(
     WholeShowGrid,
@@ -4378,6 +4532,7 @@ function App() {
   ), openSong && /* @__PURE__ */ React.createElement(
     SongDetail,
     {
+      duplicateTitle: !!openSong && isDuplicateSongTitle(songs, openSong),
       song: openSong,
       onChange: (patch) => updateSong(openSong.id, patch),
       onFieldBlur: () => flushSongSave(openSong.id),
@@ -5810,10 +5965,12 @@ function OriginalsView({ songs, viewId, onOpen, order, onReorderCommit, onHold, 
     return /* @__PURE__ */ React.createElement(SongRow, { key: id, song: s, viewId, num: i + 1, onOpen, onHold });
   }), localOrder.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs tagged as originals yet."))));
 }
-function SearchResultsList({ groups, songs, viewId, onOpen }) {
+function SearchResultsList({ groups, songs, viewId, onOpen, onBlank }) {
   const gs = groups || [{ label: null, songs: songs || [] }];
   const total = gs.reduce((n, g) => n + g.songs.length, 0);
-  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap }, /* @__PURE__ */ React.createElement("div", { style: styles.list, "data-list": "search" }, gs.map((g, gi) => g.songs.length === 0 ? null : /* @__PURE__ */ React.createElement(React.Fragment, { key: gi }, g.label && /* @__PURE__ */ React.createElement("div", { style: styles.searchGroupLabel }, g.label), g.songs.map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.dragRow }, /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(s.id), style: styles.rowMain }, s.marked && /* @__PURE__ */ React.createElement("span", { style: styles.markBadge }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, color: "var(--bg)" })), /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })), g.onAdd && /* @__PURE__ */ React.createElement("button", { onClick: () => g.onAdd(s.id), style: styles.nisAddBtn, "aria-label": "Add " + (s.title || "song") + " to the show" }, "Add"))))), total === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs match your search."))));
+  return /* @__PURE__ */ React.createElement("div", { style: styles.listWrap, "data-search-results": "", onClick: (e) => {
+    if (onBlank && !(e.target.closest && e.target.closest("button"))) onBlank();
+  } }, /* @__PURE__ */ React.createElement("div", { style: styles.list, "data-list": "search" }, gs.map((g, gi) => g.songs.length === 0 ? null : /* @__PURE__ */ React.createElement(React.Fragment, { key: gi }, g.label && /* @__PURE__ */ React.createElement("div", { style: styles.searchGroupLabel }, g.label), g.songs.map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.dragRow }, /* @__PURE__ */ React.createElement("button", { onClick: () => onOpen(s.id), style: styles.rowMain }, s.marked && /* @__PURE__ */ React.createElement("span", { style: styles.markBadge }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, color: "var(--bg)" })), /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ React.createElement(SongTitleAndFeatures, { song: s })), g.onAdd && /* @__PURE__ */ React.createElement("button", { onClick: () => g.onAdd(s.id), style: styles.nisAddBtn, "aria-label": "Add " + (s.title || "song") + " to the show" }, "Add"))))), total === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No songs match your search."))));
 }
 function AddSongsSheet({ setName, songs, viewId, onAdd, onCreate, onClose }) {
   const swipe = useSwipeBackPopup(onClose);
@@ -8760,8 +8917,17 @@ function SongwriterPane({ songId, area, viewName }) {
   }
   return /* @__PURE__ */ React.createElement("div", { ref, className: "songwriter-pane", style: styles.songwriterPane });
 }
+function songTitleKey(t) {
+  return String(t || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function isDuplicateSongTitle(songs, song) {
+  const key = songTitleKey(song && song.title);
+  if (!key || key === "new song") return false;
+  return (songs || []).some((s) => s.id !== song.id && !s.deletedAt && songTitleKey(s.title) === key);
+}
 function SongDetail({
   song,
+  duplicateTitle,
   onChange,
   onFieldBlur,
   onDelete,
@@ -8844,6 +9010,15 @@ function SongDetail({
   const [showAddSection, setShowAddSection] = useState(false);
   const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose);
   const detailWrapRef = useRef(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const tabSwipe = useSwipeTabs(detailWrapRef, detailScrollElRef, (d) => {
+    const i = SONG_DETAIL_TABS.indexOf(activeTabRef.current);
+    const t = SONG_DETAIL_TABS[i + d];
+    if (!t) return;
+    setActiveTab(t);
+    if (detailScrollElRef.current) detailScrollElRef.current.scrollTop = 0;
+  });
   const skippedInitialCollapseReset = useRef(false);
   useEffect(() => {
     setOpenMenuFor(null);
@@ -8997,8 +9172,14 @@ function SongDetail({
         transition: swiping ? "none" : "transform 0.25s ease",
         boxShadow: swipeX > 0 ? "-8px 0 24px rgba(0,0,0,0.35)" : "none"
       },
-      onTouchStart: handleSwipeStart,
-      onPointerDown: handleSwipeStart,
+      onTouchStart: (e) => {
+        handleSwipeStart(e);
+        tabSwipe.onTouchStart(e);
+      },
+      onPointerDown: (e) => {
+        handleSwipeStart(e);
+        tabSwipe.onPointerDown(e);
+      },
       onWheel: handleWheel
     },
     /* @__PURE__ */ React.createElement("div", { style: styles.detailTopBar }, /* @__PURE__ */ React.createElement("div", { style: styles.backStack }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ React.createElement("span", null, "Setlist")), /* @__PURE__ */ React.createElement(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", flexShrink: 0, marginTop: 9 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song, viewProfiles && viewProfiles.activeViewId) } })), showDotPicker && /* @__PURE__ */ React.createElement("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ React.createElement(
@@ -9012,7 +9193,7 @@ function SongDetail({
         style: { ...styles.dotSwatch, background: c.value || "transparent", border: c.value ? "1px solid rgba(0,0,0,0.2)" : "1px dashed var(--dim)" },
         title: c.label
       }
-    )))), /* @__PURE__ */ React.createElement(AutoGrowTextarea, { value: song.title, onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: styles.titleInputTop }), /* @__PURE__ */ React.createElement("div", { style: styles.topRightIcons }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ React.createElement("div", { style: confirmDelete ? { ...styles.metaMenu, width: 260 } : styles.metaMenu }, confirmDelete ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmTitle }, "Delete song from app. Are you sure?"), /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmText }, "Takes it out of every setlist. Anyone can bring it back from Recently deleted for 30 days."), songSetName && setlistName && /* @__PURE__ */ React.createElement(
+    )))), /* @__PURE__ */ React.createElement("div", { style: styles.titleWrap }, /* @__PURE__ */ React.createElement(AutoGrowTextarea, { value: song.title, onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: { ...styles.titleInputTop, flex: "none", width: "100%" } }), duplicateTitle && /* @__PURE__ */ React.createElement("div", { style: styles.dupTitleWarn, "data-dup-warning": "" }, "Another song is already called \u201C", (song.title || "").trim(), "\u201D")), /* @__PURE__ */ React.createElement("div", { style: styles.topRightIcons }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ React.createElement("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ React.createElement(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ React.createElement("div", { style: confirmDelete ? { ...styles.metaMenu, width: 260 } : styles.metaMenu }, confirmDelete ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmTitle }, "Delete song from app. Are you sure?"), /* @__PURE__ */ React.createElement("div", { style: styles.deleteConfirmText }, "Takes it out of every setlist. Anyone can bring it back from Recently deleted for 30 days."), songSetName && setlistName && /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => {
@@ -9626,6 +9807,8 @@ const rawStyles = {
   dotBtn: { background: "none", border: "none", cursor: "pointer", padding: 4, display: "flex" },
   dotPicker: { position: "absolute", top: "100%", left: 0, marginTop: 6, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 8, display: "flex", gap: 6, zIndex: 30, boxShadow: "0 8px 20px rgba(0,0,0,0.4)" },
   dotSwatch: { width: 22, height: 22, borderRadius: "50%", cursor: "pointer", flexShrink: 0 },
+  titleWrap: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
+  dupTitleWarn: { color: "var(--needs)", fontSize: 13, lineHeight: 1.35, padding: "2px 4px 0" },
   titleInputTop: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 700, fontSize: 30, lineHeight: 1.15, padding: "2px 4px" },
   topRightIcons: { display: "flex", alignItems: "center", gap: 8, flexShrink: 0, marginTop: 9 },
   metaEllipsisBtn: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
