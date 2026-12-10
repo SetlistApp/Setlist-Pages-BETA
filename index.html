@@ -959,7 +959,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.2.0-beta4";
+const APP_VERSION = "2.2.0-beta5";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -2274,8 +2274,6 @@ function App() {
   const [defaultAutoMoved, setDefaultAutoMoved] = useState([]);
   const [serverLoaded, setServerLoaded] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const activeSetlistIdRef = useRef(null);
-  activeSetlistIdRef.current = activeSetlistId;
   const [dupFromId, setDupFromId] = useState(null);
   const [showSetlistSwitch, setShowSetlistSwitch] = useState(false);
   const [showSetlistEdit, setShowSetlistEdit] = useState(null);
@@ -3062,7 +3060,7 @@ function App() {
               setSetlists(cSetlists);
               const cDefaultId = cd.defaultSetlistId && cSetlists.some((sl) => sl.id === cd.defaultSetlistId) ? cd.defaultSetlistId : null;
               setDefaultSetlistId(cDefaultId);
-              const defaultChanged = cDefaultId && cDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, prefs.activeSetlistId, cSetlists, Date.now());
+              const defaultChanged = cDefaultId && cDefaultId !== prefs.lastSeenDefaultId;
               let asid;
               if (defaultChanged) {
                 asid = cDefaultId;
@@ -3129,7 +3127,7 @@ function App() {
         const loadedDefaultId = data.defaultSetlistId && loadedSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
         setDefaultSetlistId(loadedDefaultId);
         if (usedCache) {
-          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, activeSetlistIdRef.current || prefs.activeSetlistId, loadedSetlists, Date.now());
+          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId;
           if (loadedDefaultId) saveLastSeenDefault(loadedDefaultId);
           if (defaultChanged) {
             setActiveSetlistId(loadedDefaultId);
@@ -3141,7 +3139,7 @@ function App() {
             );
           }
         } else {
-          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, prefs.activeSetlistId, loadedSetlists, Date.now());
+          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId;
           let asid;
           if (defaultChanged) {
             asid = loadedDefaultId;
@@ -3273,12 +3271,8 @@ function App() {
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
           saveLastSeenDefault(nextDefaultId);
-          setActiveSetlistId((cur) => {
-            const stay = cur && nextSetlists.some((sl) => sl.id === cur) && !followsNewDefault(prevDefaultId, cur, nextSetlists, Date.now());
-            if (stay) return cur;
-            savePersonalActiveSetlist(nextDefaultId);
-            return nextDefaultId;
-          });
+          setActiveSetlistId(nextDefaultId);
+          savePersonalActiveSetlist(nextDefaultId);
         } else {
           setActiveSetlistId(
             (cur) => cur && nextSetlists.some((sl) => sl.id === cur) ? cur : nextDefaultId || (nextSetlists[0] ? nextSetlists[0].id : null)
@@ -4217,7 +4211,7 @@ function App() {
     const next = splitShows(remaining, Date.now()).upcoming[0] || remaining[0] || null;
     if (activeSetlistId === id && next) selectSetlist(next.id);
     if (defaultSetlistId === id) {
-      if (next) setBandDefaultSetlist(next.id, { keepView: activeSetlistId !== id });
+      if (next) setBandDefaultSetlist(next.id);
       else setDefaultSetlistId(null);
     }
     setSetlistDeletedRemote(id, deletedAt, deletedBy).catch((err) => console.error("deleteSetlist failed", err));
@@ -4247,10 +4241,8 @@ function App() {
     if (!id || id === defaultSetlistId) return;
     setDefaultSetlistId(id);
     saveLastSeenDefault(id);
-    if (!(opts && opts.keepView)) {
-      setActiveSetlistId(id);
-      savePersonalActiveSetlist(id);
-    }
+    setActiveSetlistId(id);
+    savePersonalActiveSetlist(id);
     setDefaultSetlistRemote(id).catch((err) => console.error("setDefaultSetlist failed", err));
     if (!(opts && opts.auto)) {
       const sl = setlists.find((x) => x.id === id);
@@ -4279,7 +4271,7 @@ function App() {
     if (!target) return;
     const from = defaultSetlistId;
     markDefaultAutoMoved(from);
-    setBandDefaultSetlist(target, { auto: true, keepView: activeSetlistId !== from });
+    setBandDefaultSetlist(target, { auto: true });
   }, [serverLoaded, setlists, defaultSetlistId, defaultAutoMoved, nowTick]);
   function selectView(vid) {
     setActiveViewId(vid);
@@ -5071,12 +5063,6 @@ function autoDefaultTarget(setlists, defaultId, moved, now) {
   if (!def || !isPastShow(def, now) || (moved || []).includes(defaultId)) return null;
   const next = nextDatedShow(setlists, now, defaultId);
   return next ? next.id : null;
-}
-function followsNewDefault(prevId, activeId, setlists, now) {
-  if (!prevId || !activeId || activeId === prevId) return true;
-  if (!(setlists || []).some((sl) => sl.id === activeId)) return true;
-  const prev = (setlists || []).find((sl) => sl.id === prevId);
-  return !(prev && isPastShow(prev, now));
 }
 function showCountdown(iso, now) {
   const p = showDateParts(iso);
