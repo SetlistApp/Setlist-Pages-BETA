@@ -959,7 +959,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.2.0-beta5";
+const APP_VERSION = "2.2.0-beta6";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -3270,9 +3270,13 @@ function App() {
       setDefaultAutoMoved(data.defaultAutoMoved || []);
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
-          saveLastSeenDefault(nextDefaultId);
-          setActiveSetlistId(nextDefaultId);
-          savePersonalActiveSetlist(nextDefaultId);
+          const prevShow = nextSetlists.find((sl) => sl.id === prevDefaultId);
+          setActiveSetlistId((cur) => {
+            if (holdsPassedShow(prevShow, cur, sessionSinceRef.current, Date.now())) return cur;
+            saveLastSeenDefault(nextDefaultId);
+            savePersonalActiveSetlist(nextDefaultId);
+            return nextDefaultId;
+          });
         } else {
           setActiveSetlistId(
             (cur) => cur && nextSetlists.some((sl) => sl.id === cur) ? cur : nextDefaultId || (nextSetlists[0] ? nextSetlists[0].id : null)
@@ -4240,9 +4244,13 @@ function App() {
   function setBandDefaultSetlist(id, opts) {
     if (!id || id === defaultSetlistId) return;
     setDefaultSetlistId(id);
-    saveLastSeenDefault(id);
-    setActiveSetlistId(id);
-    savePersonalActiveSetlist(id);
+    const fromShow = setlists.find((x) => x.id === defaultSetlistId);
+    if (opts && opts.auto && holdsPassedShow(fromShow, activeSetlistId, sessionSinceRef.current, Date.now())) {
+    } else {
+      saveLastSeenDefault(id);
+      setActiveSetlistId(id);
+      savePersonalActiveSetlist(id);
+    }
     setDefaultSetlistRemote(id).catch((err) => console.error("setDefaultSetlist failed", err));
     if (!(opts && opts.auto)) {
       const sl = setlists.find((x) => x.id === id);
@@ -4254,10 +4262,34 @@ function App() {
     setDefaultAutoMoved(next);
     saveDefaultAutoMovedRemote(next).catch((err) => console.error("saveDefaultAutoMoved failed", err));
   }
+  const sessionSinceRef = useRef(Date.now());
+  const hiddenAtRef = useRef(null);
   useEffect(() => {
     const t = setInterval(() => setNowTick(Date.now()), 6e4);
     const onVis = () => {
-      if (!document.hidden) setNowTick(Date.now());
+      if (document.hidden) {
+        hiddenAtRef.current = Date.now();
+        return;
+      }
+      const away = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
+      hiddenAtRef.current = null;
+      if (away > SHOW_HOLD_AWAY_MS) {
+        sessionSinceRef.current = Date.now();
+        setDefaultSetlistId((d) => {
+          let seen = null;
+          try {
+            seen = localStorage.getItem(PREF_LAST_SEEN_DEFAULT_KEY);
+          } catch (e) {
+          }
+          if (d && d !== seen) {
+            setActiveSetlistId(d);
+            savePersonalActiveSetlist(d);
+            saveLastSeenDefault(d);
+          }
+          return d;
+        });
+      }
+      setNowTick(Date.now());
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
@@ -5063,6 +5095,11 @@ function autoDefaultTarget(setlists, defaultId, moved, now) {
   if (!def || !isPastShow(def, now) || (moved || []).includes(defaultId)) return null;
   const next = nextDatedShow(setlists, now, defaultId);
   return next ? next.id : null;
+}
+const SHOW_HOLD_AWAY_MS = 60 * 60 * 1e3;
+function holdsPassedShow(prevShow, activeId, since, now) {
+  if (!prevShow || activeId !== prevShow.id || !isPastShow(prevShow, now)) return false;
+  return showEndsAt(prevShow.date) > since;
 }
 function showCountdown(iso, now) {
   const p = showDateParts(iso);
