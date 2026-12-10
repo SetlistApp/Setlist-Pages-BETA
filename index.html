@@ -959,7 +959,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.2.0-beta3";
+const APP_VERSION = "2.2.0-beta4";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1158,8 +1158,8 @@ async function loadAllDataFromSupabase() {
     }
     return song;
   });
-  var setlists = (setlistsRes.data || []).map(function(row) {
-    return {
+  var allSetlists = (setlistsRes.data || []).map(function(row) {
+    var sl = {
       id: row.id,
       name: row.name || "",
       venue: row.venue || "",
@@ -1167,6 +1167,17 @@ async function loadAllDataFromSupabase() {
       notes: row.notes || "",
       sets: row.sets || []
     };
+    if (row.deleted_at) {
+      sl.deletedAt = row.deleted_at;
+      sl.deletedBy = row.deleted_by || "";
+    }
+    return sl;
+  });
+  var setlists = allSetlists.filter(function(sl) {
+    return !sl.deletedAt;
+  });
+  var deletedSetlists = allSetlists.filter(function(sl) {
+    return sl.deletedAt;
   });
   var configMap = {};
   (configRes.data || []).forEach(function(row) {
@@ -1189,7 +1200,11 @@ async function loadAllDataFromSupabase() {
   return {
     songs,
     setlists,
+    deletedSetlists,
     defaultSetlistId: configMap.defaultSetlistId || "",
+    // Shows the default has already moved on from by itself (2.2.0), so
+    // each one moves it only once.
+    defaultAutoMoved: Array.isArray(configMap.defaultAutoMoved) ? configMap.defaultAutoMoved : [],
     sectionOrder,
     songOrder,
     sectionDefs: configMap.sectionDefs || [],
@@ -1434,6 +1449,16 @@ async function deleteSetlistFromSupabase(id) {
   var res = await client.from("setlists").delete().eq("id", id);
   if (res.error) throw new Error(res.error.message);
 }
+async function setSetlistDeletedInSupabase(id, deletedAt, deletedBy) {
+  var client = getSupabaseClient();
+  var res = await client.from("setlists").update({ deleted_at: deletedAt, deleted_by: deletedAt ? deletedBy || "" : null }).eq("id", id);
+  if (res.error) throw new Error(res.error.message);
+}
+async function saveDefaultAutoMovedToSupabase(ids) {
+  var client = getSupabaseClient();
+  var res = await client.from("config").upsert({ key: "defaultAutoMoved", value: ids }, { onConflict: "key" });
+  if (res.error) throw new Error(res.error.message);
+}
 async function setDefaultSetlistToSupabase(id) {
   var client = getSupabaseClient();
   var res = await client.from("config").upsert(
@@ -1658,6 +1683,16 @@ function saveSetlistSetsRemote(id, sets, base) {
 function deleteSetlistRemote(id) {
   return supabaseCall("deleteSetlist", function() {
     return deleteSetlistFromSupabase(id);
+  });
+}
+function setSetlistDeletedRemote(id, deletedAt, deletedBy) {
+  return supabaseCall("setSetlistDeleted", function() {
+    return setSetlistDeletedInSupabase(id, deletedAt, deletedBy);
+  });
+}
+function saveDefaultAutoMovedRemote(ids) {
+  return supabaseCall("saveDefaultAutoMoved", function() {
+    return saveDefaultAutoMovedToSupabase(ids);
   });
 }
 function setDefaultSetlistRemote(id) {
@@ -2235,6 +2270,13 @@ function App() {
   const [setlists, setSetlists] = useState([]);
   const [activeSetlistId, setActiveSetlistId] = useState(null);
   const [defaultSetlistId, setDefaultSetlistId] = useState(null);
+  const [deletedSetlists, setDeletedSetlists] = useState([]);
+  const [defaultAutoMoved, setDefaultAutoMoved] = useState([]);
+  const [serverLoaded, setServerLoaded] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const activeSetlistIdRef = useRef(null);
+  activeSetlistIdRef.current = activeSetlistId;
+  const [dupFromId, setDupFromId] = useState(null);
   const [showSetlistSwitch, setShowSetlistSwitch] = useState(false);
   const [showSetlistEdit, setShowSetlistEdit] = useState(null);
   const [setlistMode, setSetlistMode] = useState(loadSetlistMode);
@@ -3020,7 +3062,7 @@ function App() {
               setSetlists(cSetlists);
               const cDefaultId = cd.defaultSetlistId && cSetlists.some((sl) => sl.id === cd.defaultSetlistId) ? cd.defaultSetlistId : null;
               setDefaultSetlistId(cDefaultId);
-              const defaultChanged = cDefaultId && cDefaultId !== prefs.lastSeenDefaultId;
+              const defaultChanged = cDefaultId && cDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, prefs.activeSetlistId, cSetlists, Date.now());
               let asid;
               if (defaultChanged) {
                 asid = cDefaultId;
@@ -3080,10 +3122,15 @@ function App() {
         setSongOrder(data.songOrder);
         const loadedSetlists = Array.isArray(data.setlists) ? data.setlists : [];
         setSetlists(loadedSetlists);
+        setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
+        setDefaultAutoMoved(data.defaultAutoMoved || []);
+        purgeOldDeletedShows(data.deletedSetlists);
+        if (!data.offline) setServerLoaded(true);
         const loadedDefaultId = data.defaultSetlistId && loadedSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
         setDefaultSetlistId(loadedDefaultId);
         if (usedCache) {
-          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId;
+          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, activeSetlistIdRef.current || prefs.activeSetlistId, loadedSetlists, Date.now());
+          if (loadedDefaultId) saveLastSeenDefault(loadedDefaultId);
           if (defaultChanged) {
             setActiveSetlistId(loadedDefaultId);
             savePersonalActiveSetlist(loadedDefaultId);
@@ -3094,7 +3141,7 @@ function App() {
             );
           }
         } else {
-          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId;
+          const defaultChanged = loadedDefaultId && loadedDefaultId !== prefs.lastSeenDefaultId && followsNewDefault(prefs.lastSeenDefaultId, prefs.activeSetlistId, loadedSetlists, Date.now());
           let asid;
           if (defaultChanged) {
             asid = loadedDefaultId;
@@ -3221,11 +3268,17 @@ function App() {
       setSectionOrder(data.sectionOrder);
       setSongOrder(data.songOrder);
       setSetlists(nextSetlists);
+      setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
+      setDefaultAutoMoved(data.defaultAutoMoved || []);
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
-          setActiveSetlistId(nextDefaultId);
-          savePersonalActiveSetlist(nextDefaultId);
           saveLastSeenDefault(nextDefaultId);
+          setActiveSetlistId((cur) => {
+            const stay = cur && nextSetlists.some((sl) => sl.id === cur) && !followsNewDefault(prevDefaultId, cur, nextSetlists, Date.now());
+            if (stay) return cur;
+            savePersonalActiveSetlist(nextDefaultId);
+            return nextDefaultId;
+          });
         } else {
           setActiveSetlistId(
             (cur) => cur && nextSetlists.some((sl) => sl.id === cur) ? cur : nextDefaultId || (nextSetlists[0] ? nextSetlists[0].id : null)
@@ -3892,6 +3945,10 @@ function App() {
     if (entry.kind === "setlist") placeSongs(entry.setlistId, entry.items, which, entry.spots ? entry.spots[which] : null);
     else if (entry.kind === "general") general.update(entry.member, entry[which]);
     else if (entry.kind === "originals") saveOriginalsOrder(entry[which]);
+    else if (entry.kind === "showDelete") {
+      if (which === "after") deleteShowNow(entry.id);
+      else restoreShow(entry.id, entry.wasActive);
+    }
   }
   function commitStructural(entry, toastMsg) {
     const toastId = toastMsg ? Date.now() + Math.random() : null;
@@ -4131,9 +4188,10 @@ function App() {
     });
     scheduleSetlistSave(next);
   }
-  function createSetlist({ venue, date, notes, copyFrom, setCount, breakMin }) {
+  function createSetlist({ venue, date, notes, copyFrom, copyFromId, setCount, breakMin }) {
     const id = uid();
-    const base = copyFrom && activeSetlist ? activeSetlist.sets : null;
+    const source = copyFromId ? setlists.find((sl) => sl.id === copyFromId) : activeSetlist;
+    const base = copyFrom && source ? source.sets : null;
     const seedSets = base ? base.map((sec) => ({ name: sec.name, songIds: (sec.songIds || []).slice(), ...sec.spots ? { spots: sec.spots } : {} })) : [{ name: "Set 1", songIds: [] }, { name: "Set 2", songIds: [] }];
     const sets = normalizeSets(applySetShape(seedSets, setCount || seedSets.length, breakMin || 0));
     const next = { id, name: venue || "New Show", venue: venue || "", date: date || "", notes: notes || "", sets };
@@ -4143,20 +4201,86 @@ function App() {
   }
   function removeSetlist(id) {
     if (setlists.length <= 1) return;
-    const remaining = setlists.filter((sl) => sl.id !== id);
-    setSetlists(remaining);
-    if (activeSetlistId === id && remaining[0]) selectSetlist(remaining[0].id);
-    if (defaultSetlistId === id) setDefaultSetlistId(null);
-    deleteSetlistRemote(id).catch((err) => console.error("deleteSetlist failed", err));
+    const sl = setlists.find((x) => x.id === id);
+    if (!sl) return;
+    commitStructural({ kind: "showDelete", id, wasActive: activeSetlistId === id }, "Deleted " + (sl.venue || sl.name || "show"));
   }
-  function setBandDefaultSetlist(id) {
+  function deleteShowNow(id) {
+    const sl = setlistsRef.current.find((x) => x.id === id);
+    if (!sl) return;
+    const deletedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const deletedBy = views && views[activeViewId] ? views[activeViewId].name : "";
+    const remaining = setlistsRef.current.filter((x) => x.id !== id);
+    setlistsRef.current = remaining;
+    setSetlists(remaining);
+    setDeletedSetlists((prev) => [{ ...sl, deletedAt, deletedBy }, ...prev.filter((x) => x.id !== id)]);
+    const next = splitShows(remaining, Date.now()).upcoming[0] || remaining[0] || null;
+    if (activeSetlistId === id && next) selectSetlist(next.id);
+    if (defaultSetlistId === id) {
+      if (next) setBandDefaultSetlist(next.id, { keepView: activeSetlistId !== id });
+      else setDefaultSetlistId(null);
+    }
+    setSetlistDeletedRemote(id, deletedAt, deletedBy).catch((err) => console.error("deleteSetlist failed", err));
+  }
+  function restoreShow(id, reopen) {
+    const sl = deletedSetlists.find((x) => x.id === id);
+    if (!sl) return;
+    const { deletedAt, deletedBy, ...live } = sl;
+    if (!setlistsRef.current.some((x) => x.id === id)) setlistsRef.current = [...setlistsRef.current, live];
+    setSetlists((prev) => prev.some((x) => x.id === id) ? prev : [...prev, live]);
+    setDeletedSetlists((prev) => prev.filter((x) => x.id !== id));
+    if (reopen) selectSetlist(id);
+    setSetlistDeletedRemote(id, null, null).catch((err) => console.error("restoreSetlist failed", err));
+  }
+  const purgedShowsRef = useRef(false);
+  function purgeOldDeletedShows(list) {
+    if (purgedShowsRef.current || !Array.isArray(list)) return;
+    purgedShowsRef.current = true;
+    const cutoff = Date.now() - DELETED_SONG_KEEP_DAYS * 24 * 60 * 60 * 1e3;
+    const old = list.filter((sl) => sl.deletedAt && Date.parse(sl.deletedAt) < cutoff);
+    if (!old.length) return;
+    const ids = new Set(old.map((sl) => sl.id));
+    setDeletedSetlists((prev) => prev.filter((sl) => !ids.has(sl.id)));
+    old.forEach((sl) => deleteSetlistRemote(sl.id).catch((err) => console.error("purgeSetlist failed", err)));
+  }
+  function setBandDefaultSetlist(id, opts) {
     if (!id || id === defaultSetlistId) return;
     setDefaultSetlistId(id);
     saveLastSeenDefault(id);
-    setActiveSetlistId(id);
-    savePersonalActiveSetlist(id);
+    if (!(opts && opts.keepView)) {
+      setActiveSetlistId(id);
+      savePersonalActiveSetlist(id);
+    }
     setDefaultSetlistRemote(id).catch((err) => console.error("setDefaultSetlist failed", err));
+    if (!(opts && opts.auto)) {
+      const sl = setlists.find((x) => x.id === id);
+      if (sl && isPastShow(sl, Date.now()) && !defaultAutoMoved.includes(id)) markDefaultAutoMoved(id);
+    }
   }
+  function markDefaultAutoMoved(id) {
+    const next = [...defaultAutoMoved.filter((x) => x !== id), id].slice(-50);
+    setDefaultAutoMoved(next);
+    saveDefaultAutoMovedRemote(next).catch((err) => console.error("saveDefaultAutoMoved failed", err));
+  }
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 6e4);
+    const onVis = () => {
+      if (!document.hidden) setNowTick(Date.now());
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+  useEffect(() => {
+    if (!serverLoaded || !defaultSetlistId) return;
+    const target = autoDefaultTarget(setlists, defaultSetlistId, defaultAutoMoved, nowTick);
+    if (!target) return;
+    const from = defaultSetlistId;
+    markDefaultAutoMoved(from);
+    setBandDefaultSetlist(target, { auto: true, keepView: activeSetlistId !== from });
+  }, [serverLoaded, setlists, defaultSetlistId, defaultAutoMoved, nowTick]);
   function selectView(vid) {
     setActiveViewId(vid);
     savePersonalActiveView(vid);
@@ -4278,8 +4402,12 @@ function App() {
     SetlistBar,
     {
       setlist: activeSetlist,
+      now: nowTick,
       onSwitch: () => setShowSetlistSwitch(true),
-      onEdit: () => setShowSetlistEdit("edit"),
+      onEdit: () => {
+        setDupFromId(null);
+        setShowSetlistEdit("edit");
+      },
       mode: setlistMode,
       onToggleMode: () => {
         const next = setlistMode === "grid" ? "list" : "grid";
@@ -4337,7 +4465,7 @@ function App() {
       onUndo: performUndo,
       onRedo: performRedo,
       onOpenRecentEdits: () => setShowRecentEdits(true),
-      deletedCount: deletedSongs.length,
+      deletedCount: deletedSongs.length + deletedSetlists.length,
       onOpenRecentlyDeleted: () => setShowRecentlyDeleted(true),
       driveNeedsAttentionCount: driveReview.duplicates.length + driveReview.ambiguous.length,
       onOpenDriveReview: () => setShowDriveReviewScreen(true),
@@ -4351,6 +4479,8 @@ function App() {
     RecentlyDeletedScreen,
     {
       songs: deletedSongs,
+      shows: deletedSetlists,
+      onRestoreShow: (id) => restoreShow(id, false),
       onRestore: restoreSong,
       onClose: () => setShowRecentlyDeleted(false)
     }
@@ -4596,6 +4726,14 @@ function App() {
       setlists,
       activeId: activeSetlistId,
       defaultId: defaultSetlistId,
+      now: nowTick,
+      canDelete: setlists.length > 1,
+      onDuplicate: (id) => {
+        setShowSetlistSwitch(false);
+        setDupFromId(id);
+        setShowSetlistEdit("new");
+      },
+      onDelete: removeSetlist,
       onSetDefault: setBandDefaultSetlist,
       onPick: (id) => {
         selectSetlist(id);
@@ -4603,10 +4741,12 @@ function App() {
       },
       onEditCurrent: () => {
         setShowSetlistSwitch(false);
+        setDupFromId(null);
         setShowSetlistEdit("edit");
       },
       onNew: () => {
         setShowSetlistSwitch(false);
+        setDupFromId(null);
         setShowSetlistEdit("new");
       },
       onClose: () => setShowSetlistSwitch(false)
@@ -4615,7 +4755,14 @@ function App() {
     SetlistEditForm,
     {
       mode: showSetlistEdit,
+      key: showSetlistEdit + ":" + (dupFromId || ""),
       setlist: showSetlistEdit === "edit" ? activeSetlist : null,
+      copySource: showSetlistEdit === "new" && dupFromId ? setlists.find((sl) => sl.id === dupFromId) || null : null,
+      onDuplicate: () => {
+        if (!activeSetlist) return;
+        setDupFromId(activeSetlist.id);
+        setShowSetlistEdit("new");
+      },
       stats: { counts: slSongOrder, sectionOrder: slSectionOrder, setBreaks },
       canDelete: setlists.length > 1,
       hasCurrent: !!activeSetlist,
@@ -4638,12 +4785,16 @@ function App() {
           createSetlist(fields);
         }
         setShowSetlistEdit(null);
+        setDupFromId(null);
       },
       onDelete: () => {
         if (activeSetlist) removeSetlist(activeSetlist.id);
         setShowSetlistEdit(null);
       },
-      onClose: () => setShowSetlistEdit(null)
+      onClose: () => {
+        setShowSetlistEdit(null);
+        setDupFromId(null);
+      }
     }
   ), showViewPicker && views && /* @__PURE__ */ React.createElement(
     ViewPickerModal,
@@ -4892,6 +5043,60 @@ function SaveIndicator({ state, compact, lastError }) {
 function SongTitleAndFeatures({ song }) {
   return /* @__PURE__ */ React.createElement("span", { style: styles.rowTitleFeaturesWrap }, /* @__PURE__ */ React.createElement("span", { style: styles.rowTitle }, song.title || "Untitled"), song.features && /* @__PURE__ */ React.createElement("span", { style: styles.rowFeatures }, "Feat. ", song.features));
 }
+const SHOW_ROLLOVER_HOUR = 5;
+function showDateParts(iso) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? { y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]) } : null;
+}
+function showEndsAt(iso) {
+  const p = showDateParts(iso);
+  return p ? new Date(p.y, p.mo - 1, p.d + 1, SHOW_ROLLOVER_HOUR).getTime() : null;
+}
+function isPastShow(sl, now) {
+  const end = sl ? showEndsAt(sl.date) : null;
+  return end != null && (now == null ? Date.now() : now) >= end;
+}
+function splitShows(setlists, now) {
+  const list = setlists || [];
+  const dated = list.filter((sl) => showDateParts(sl.date));
+  const upcoming = dated.filter((sl) => !isPastShow(sl, now)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const past = dated.filter((sl) => isPastShow(sl, now)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return { upcoming: [...upcoming, ...list.filter((sl) => !showDateParts(sl.date))], past };
+}
+function nextDatedShow(setlists, now, excludeId) {
+  return splitShows((setlists || []).filter((sl) => sl.id !== excludeId), now).upcoming.find((sl) => showDateParts(sl.date)) || null;
+}
+function autoDefaultTarget(setlists, defaultId, moved, now) {
+  const def = (setlists || []).find((sl) => sl.id === defaultId);
+  if (!def || !isPastShow(def, now) || (moved || []).includes(defaultId)) return null;
+  const next = nextDatedShow(setlists, now, defaultId);
+  return next ? next.id : null;
+}
+function followsNewDefault(prevId, activeId, setlists, now) {
+  if (!prevId || !activeId || activeId === prevId) return true;
+  if (!(setlists || []).some((sl) => sl.id === activeId)) return true;
+  const prev = (setlists || []).find((sl) => sl.id === prevId);
+  return !(prev && isPastShow(prev, now));
+}
+function showCountdown(iso, now) {
+  const p = showDateParts(iso);
+  if (!p) return "";
+  const t = now == null ? Date.now() : now;
+  if (t >= showEndsAt(iso)) return "Past";
+  const today = new Date(t);
+  const days = Math.round((new Date(p.y, p.mo - 1, p.d) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 864e5);
+  if (days <= 0) return "Tonight";
+  if (days === 1) return "Tomorrow";
+  if (days <= 14) return "in " + days + " days";
+  return "";
+}
+function showBarDate(iso, now) {
+  const word = showCountdown(iso, now);
+  const p = showDateParts(iso);
+  if (word && word !== "Past" && p) return p.mo + "/" + p.d + " \xB7 " + word;
+  const full = formatSetlistDate(iso);
+  return word === "Past" ? full + " \xB7 Past" : full;
+}
 function formatSetlistDate(iso) {
   if (!iso) return "";
   const s = String(iso);
@@ -4907,10 +5112,11 @@ function formatSetlistDate(iso) {
   const yy = String(d.getFullYear()).slice(-2);
   return dow + " " + (d.getMonth() + 1) + "/" + d.getDate() + "/" + yy;
 }
-function SetlistBar({ setlist, onSwitch, onEdit, mode, onToggleMode }) {
+function SetlistBar({ setlist, now, onSwitch, onEdit, mode, onToggleMode }) {
   const name = setlist ? setlist.venue || setlist.name || "Untitled show" : "No show selected";
-  const dateStr = setlist ? formatSetlistDate(setlist.date) : "";
-  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: styles.slBarDate }, dateStr)), onToggleMode && /* @__PURE__ */ React.createElement(
+  const dateStr = setlist ? showBarDate(setlist.date, now) : "";
+  const past = !!setlist && isPastShow(setlist, now);
+  return /* @__PURE__ */ React.createElement("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slBarRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ React.createElement("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ React.createElement("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ React.createElement("span", { style: { ...styles.slBarDate, ...past ? { color: "var(--dim)" } : null }, "data-show-date": "" }, dateStr)), onToggleMode && /* @__PURE__ */ React.createElement(
     "button",
     {
       style: { ...styles.slBarInfoBtn, ...mode === "grid" ? styles.slBarToggleOn : null },
@@ -5204,36 +5410,188 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   }
   return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 400, maxHeight: "100%", overflowY: "auto", ...swipe.card }, onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ React.createElement("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ React.createElement("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ React.createElement("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ React.createElement("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ React.createElement("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ React.createElement("span", null, "Song numbers"), /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ React.createElement("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ React.createElement("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ React.createElement("span", null, "Margins"), /* @__PURE__ */ React.createElement(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ React.createElement("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ React.createElement("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ React.createElement("span", null, label), /* @__PURE__ */ React.createElement("span", { style: styles.wsCount }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share / Print PDF" : "Making the PDF\u2026"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
 }
-function SetlistSwitchSheet({ setlists, activeId, defaultId, onPick, onSetDefault, onEditCurrent, onNew, onClose }) {
+const SHOW_REVEAL_PX = 100;
+function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
   const swipe = useSwipeBackPopup(onClose);
-  const dated = setlists.filter((s) => s.date).sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const undated = setlists.filter((s) => !s.date);
-  const ordered = [...dated, ...undated];
-  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 360, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.slSheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.modalTitle }, "Switch Shows"), /* @__PURE__ */ React.createElement("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ React.createElement("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, ordered.map((s) => {
+  const { upcoming, past } = splitShows(setlists, now);
+  const [pastOpen, setPastOpen] = useState(() => past.some((s) => s.id === activeId));
+  const [openRow, setOpenRow] = useState(null);
+  const songCount = (s) => (s.sets || []).reduce((n, x) => n + (x.songIds || []).length, 0);
+  const closeTap = (e) => {
+    if (!openRow) return;
+    if (e.target.closest && e.target.closest("[data-show-action]")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOpenRow(null);
+  };
+  const row = (s, isPast) => {
     const isCur = s.id === activeId;
     const isDefault = s.id === defaultId;
-    const sub = [formatSetlistDate(s.date) || "no date", `${(s.sets || []).reduce((n, x) => n + (x.songIds || []).length, 0)} songs`].filter(Boolean).join(" \xB7 ");
-    return /* @__PURE__ */ React.createElement("div", { key: s.id, style: { ...styles.slSwitchRow, ...isCur ? styles.slSwitchRowCur : {} } }, /* @__PURE__ */ React.createElement(
-      "button",
+    const word = isPast ? "" : showCountdown(s.date, now);
+    const sub = [formatSetlistDate(s.date) || "no date", word && word !== "Past" ? word : "", `${songCount(s)} songs`].filter(Boolean).join(" \xB7 ");
+    return /* @__PURE__ */ React.createElement(
+      ShowSwipeRow,
       {
-        style: styles.slSwitchStar,
-        onClick: () => onSetDefault(s.id),
-        "aria-label": isDefault ? "Default show for the band" : "Set as the default show for the band",
-        title: isDefault ? "Default show" : "Set as default"
+        key: s.id,
+        id: s.id,
+        open: openRow && openRow.id === s.id ? openRow.side : null,
+        canDelete,
+        onOpen: (side) => setOpenRow(side ? { id: s.id, side } : null),
+        onDuplicate: () => {
+          setOpenRow(null);
+          onDuplicate(s.id);
+        },
+        onDelete: () => {
+          setOpenRow(null);
+          onDelete(s.id);
+        },
+        rowStyle: { ...styles.slSwitchRow, ...isCur ? styles.slSwitchRowCur : {} }
       },
-      /* @__PURE__ */ React.createElement(Icon, { name: isDefault ? "starFilled" : "star", size: 15, color: isDefault ? "var(--gold)" : "var(--dim)" })
-    ), /* @__PURE__ */ React.createElement("button", { style: styles.slSwitchRowMain, onClick: () => onPick(s.id) }, /* @__PURE__ */ React.createElement("div", { style: styles.slSwitchName }, s.venue || s.name || "Untitled"), /* @__PURE__ */ React.createElement("div", { style: styles.slSwitchSub }, sub)), isCur && /* @__PURE__ */ React.createElement("button", { style: styles.slSwitchEdit, onClick: onEditCurrent }, "Edit \u203A"));
-  })), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
+      /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          style: styles.slSwitchStar,
+          onClick: () => onSetDefault(s.id),
+          "aria-label": isDefault ? "Default show for the band" : "Set as the default show for the band",
+          title: isDefault ? "Default show" : "Set as default"
+        },
+        /* @__PURE__ */ React.createElement(Icon, { name: isDefault ? "starFilled" : "star", size: 15, color: isDefault ? "var(--gold)" : "var(--dim)" })
+      ),
+      /* @__PURE__ */ React.createElement("button", { style: styles.slSwitchRowMain, onClick: () => onPick(s.id) }, /* @__PURE__ */ React.createElement("div", { style: styles.slSwitchName }, s.venue || s.name || "Untitled"), /* @__PURE__ */ React.createElement("div", { style: styles.slSwitchSub }, sub)),
+      isCur && /* @__PURE__ */ React.createElement("button", { style: styles.slSwitchEdit, onClick: onEditCurrent }, "Edit \u203A")
+    );
+  };
+  return /* @__PURE__ */ React.createElement("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 360, ...swipe.card }, onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, /* @__PURE__ */ React.createElement("div", { style: styles.slSheetHead }, /* @__PURE__ */ React.createElement("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ React.createElement("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ React.createElement("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ React.createElement("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ React.createElement(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
 }
-function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistId, onSave, onDelete, onClose, stats }) {
-  const [venue, setVenue] = useState(setlist ? setlist.venue || setlist.name || "" : "");
+function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowStyle, children }) {
+  const wrapRef = useRef(null);
+  const [drag, setDrag] = useState(null);
+  const g = useRef(null);
+  const base = open === "dup" ? SHOW_REVEAL_PX : open === "del" ? -SHOW_REVEAL_PX : 0;
+  const clamp = (x2) => Math.max(canDelete ? -SHOW_REVEAL_PX - 30 : 0, Math.min(SHOW_REVEAL_PX + 30, x2));
+  const finish = (x2) => {
+    setDrag(null);
+    if (x2 > SHOW_REVEAL_PX / 2) onOpen("dup");
+    else if (x2 < -SHOW_REVEAL_PX / 2 && canDelete) onOpen("del");
+    else onOpen(null);
+  };
+  function start(x2, y, kind) {
+    g.current = { x0: x2, y0: y, kind, on: false, base, x: base };
+  }
+  function move(x2, y) {
+    const st = g.current;
+    if (!st) return false;
+    const dx = x2 - st.x0, dy = y - st.y0;
+    if (!st.on) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return false;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        g.current = null;
+        return false;
+      }
+      st.on = true;
+    }
+    st.x = clamp(st.base + dx);
+    setDrag(st.x);
+    return true;
+  }
+  function end() {
+    const st = g.current;
+    g.current = null;
+    if (st && st.on) {
+      finish(st.x);
+      return true;
+    }
+    return false;
+  }
+  const onTouchStart = (e) => {
+    e.stopPropagation();
+    const t = e.touches[0];
+    start(t.clientX, t.clientY, "touch");
+  };
+  const onTouchMove = (e) => {
+    const t = e.touches[0];
+    move(t.clientX, t.clientY);
+  };
+  const onTouchEnd = () => {
+    end();
+  };
+  const onPointerDown = (e) => {
+    e.stopPropagation();
+    if (e.pointerType === "touch" || e.button !== 0) return;
+    start(e.clientX, e.clientY, "mouse");
+    const mv = (ev) => move(ev.clientX, ev.clientY);
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      if (end()) {
+        const stop = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+        };
+        window.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 300);
+      }
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+  };
+  const wheel = useRef(null);
+  const cb = useRef({});
+  cb.current = { base, clamp, finish };
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    function onWheel(e) {
+      const w = wheel.current;
+      if (!w && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const st = w || (wheel.current = { x: cb.current.base, t: 0 });
+      st.x = cb.current.clamp(st.x - e.deltaX);
+      setDrag(st.x);
+      clearTimeout(st.t);
+      st.t = setTimeout(() => {
+        wheel.current = null;
+        cb.current.finish(st.x);
+      }, 200);
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  const x = drag != null ? drag : base;
+  return /* @__PURE__ */ React.createElement("div", { ref: wrapRef, style: styles.showSwipeWrap, "data-show-row": id, "data-swipe-ignore": "" }, x > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.showUnderDup }, /* @__PURE__ */ React.createElement("button", { style: styles.showActionBtn, onClick: onDuplicate, "data-show-action": "dup", tabIndex: open === "dup" ? 0 : -1 }, "Duplicate")), x < 0 && /* @__PURE__ */ React.createElement("div", { style: styles.showUnderDel }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.showActionBtn, color: "var(--text)" }, onClick: onDelete, "data-show-action": "del", tabIndex: open === "del" ? 0 : -1 }, "Delete")), /* @__PURE__ */ React.createElement(
+    "div",
+    {
+      style: {
+        ...rowStyle,
+        position: "relative",
+        marginBottom: 0,
+        touchAction: "pan-y",
+        transform: x ? `translateX(${x}px)` : void 0,
+        transition: drag != null ? "none" : "transform 0.2s ease",
+        ...x ? { background: rowStyle.background ? `linear-gradient(${rowStyle.background}, ${rowStyle.background}), var(--surface)` : "var(--surface)" } : null
+      },
+      onTouchStart,
+      onTouchMove,
+      onTouchEnd,
+      onTouchCancel: onTouchEnd,
+      onPointerDown
+    },
+    children
+  ));
+}
+function SetlistEditForm({ mode, setlist, copySource, canDelete, hasCurrent, defaultSetlistId, onSave, onDelete, onDuplicate, onClose, stats }) {
+  const shape = setlist || copySource;
+  const [venue, setVenue] = useState(shape ? shape.venue || shape.name || "" : "");
   const [date, setDate] = useState(setlist ? setlist.date || "" : "");
   const [notes, setNotes] = useState(setlist ? setlist.notes || "" : "");
-  const [copyFrom, setCopyFrom] = useState(false);
-  const [setCount, setSetCount] = useState(setlist && setlist.sets ? Math.max(1, setlist.sets.length) : 2);
+  const [copyFrom, setCopyFrom] = useState(!!copySource);
+  const [setCount, setSetCount] = useState(shape && shape.sets ? Math.max(1, shape.sets.length) : 2);
   const [breakMin, setBreakMin] = useState(
-    setlist && setlist.sets ? (setlist.sets.find((s) => (s.breakAfterMin || 0) > 0) || {}).breakAfterMin || 0 : 0
+    shape && shape.sets ? (shape.sets.find((s) => (s.breakAfterMin || 0) > 0) || {}).breakAfterMin || 0 : 0
   );
+  const copyName = copySource ? copySource.venue || copySource.name || "show" : "";
+  const copySongs = copySource ? (copySource.sets || []).reduce((n, x) => n + (x.songIds || []).length, 0) : 0;
   const alreadyDefault = !!(setlist && defaultSetlistId && setlist.id === defaultSetlistId);
   const [isDefault, setIsDefault] = useState(alreadyDefault);
   const isNew = mode === "new";
@@ -5241,7 +5599,7 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
   const showName = setlist && (setlist.venue || setlist.name) || "this show";
   const stepCount = (d) => setSetCount((n) => Math.max(1, Math.min(6, n + d)));
   const stepBreak = (d) => setBreakMin((n) => Math.max(0, Math.min(120, n + d)));
-  return /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 360, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ React.createElement(ShowStats, { ...stats }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ React.createElement("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ React.createElement("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ React.createElement("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && hasCurrent && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ React.createElement("div", { style: styles.slStartRow }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ React.createElement("div", { style: styles.slToggleRow }, /* @__PURE__ */ React.createElement("div", { style: styles.slToggleTitle }, /* @__PURE__ */ React.createElement(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ React.createElement("div", { style: { ...styles.modalCard, maxWidth: 360, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ React.createElement(ShowStats, { ...stats }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ React.createElement("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ React.createElement("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ React.createElement("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ React.createElement("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ React.createElement("div", { style: styles.slStepRow }, /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ React.createElement("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ React.createElement("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && (hasCurrent || copySource) && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ React.createElement("div", { style: styles.slStartRow }, /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, copySource ? `Copy ${copyName} \xB7 ${copySongs} songs` : "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ React.createElement("div", { style: styles.slToggleRow }, /* @__PURE__ */ React.createElement("div", { style: styles.slToggleTitle }, /* @__PURE__ */ React.createElement(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ React.createElement(
     "button",
     {
       style: { ...styles.slToggleSwitch, ...isDefault ? styles.slToggleSwitchOn : {} },
@@ -5255,7 +5613,7 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
     "button",
     {
       style: styles.modalConfirm,
-      onClick: () => onSave({ venue: venue.trim(), date, notes, copyFrom, setCount, breakMin: setCount > 1 ? breakMin : 0, isDefault })
+      onClick: () => onSave({ venue: venue.trim(), date, notes, copyFrom, copyFromId: copySource ? copySource.id : null, setCount, breakMin: setCount > 1 ? breakMin : 0, isDefault })
     },
     isNew ? "Create" : "Save"
   ), !isNew && /* @__PURE__ */ React.createElement(
@@ -5266,7 +5624,7 @@ function SetlistEditForm({ mode, setlist, canDelete, hasCurrent, defaultSetlistI
       onClick: () => setConfirmDel(true)
     },
     "Delete"
-  )), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%" }, onClick: onClose }, "Cancel"))));
+  )), !isNew && onDuplicate && /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%", color: "var(--gold)" }, onClick: onDuplicate, "data-show-duplicate": "" }, "Duplicate show"), /* @__PURE__ */ React.createElement("button", { style: { ...styles.modalCancel, marginTop: 8, width: "100%" }, onClick: onClose }, "Cancel"))));
 }
 const HOLD_MS = 450;
 const TOUCH_SLOP = 8;
@@ -8224,9 +8582,14 @@ function deletedDaysLeft(iso) {
   if (!t) return DELETED_SONG_KEEP_DAYS;
   return Math.max(0, DELETED_SONG_KEEP_DAYS - Math.floor((Date.now() - t) / 864e5));
 }
-function RecentlyDeletedScreen({ songs, onRestore, onClose }) {
+function RecentlyDeletedScreen({ songs, shows, onRestore, onRestoreShow, onClose }) {
   const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose);
   const sorted = useMemo(() => [...songs].sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))), [songs]);
+  const sortedShows = useMemo(() => [...shows || []].sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))), [shows]);
+  const metaOf = (x) => {
+    const left = deletedDaysLeft(x.deletedAt);
+    return `Deleted ${deletedAgo(x.deletedAt)}${x.deletedBy ? " by " + x.deletedBy : ""} \xB7 ${left === 1 ? "1 day" : left + " days"} left`;
+  };
   return /* @__PURE__ */ React.createElement(
     "div",
     {
@@ -8241,10 +8604,10 @@ function RecentlyDeletedScreen({ songs, onRestore, onClose }) {
       onWheel: handleWheel
     },
     /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ React.createElement("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Back" }, /* @__PURE__ */ React.createElement(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenTitle }, "Recently deleted")),
-    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody }, /* @__PURE__ */ React.createElement("div", { style: styles.deletedIntro }, "Deleted songs stay here for ", DELETED_SONG_KEEP_DAYS, " days with all their notes, recordings and lyrics, then they're gone for good."), /* @__PURE__ */ React.createElement("div", { style: styles.deletedList }, sorted.map((s) => {
+    /* @__PURE__ */ React.createElement("div", { style: styles.todoScreenBody }, /* @__PURE__ */ React.createElement("div", { style: styles.deletedIntro }, "Deleted shows and songs stay here for ", DELETED_SONG_KEEP_DAYS, " days (songs with all their notes, recordings and lyrics), then they're gone for good."), sortedShows.length > 0 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: styles.deletedGroupHead }, "Shows"), /* @__PURE__ */ React.createElement("div", { style: styles.deletedList, "data-deleted-shows": "" }, sortedShows.map((sl) => /* @__PURE__ */ React.createElement("div", { key: sl.id, style: styles.deletedRow }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: styles.rowTitle }, sl.venue || sl.name || "Untitled show"), /* @__PURE__ */ React.createElement("div", { style: styles.deletedMeta }, [formatSetlistDate(sl.date), (sl.sets || []).reduce((n, x) => n + (x.songIds || []).length, 0) + " songs"].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ React.createElement("div", { style: styles.deletedMeta }, metaOf(sl))), /* @__PURE__ */ React.createElement("button", { onClick: () => onRestoreShow(sl.id), style: styles.deletedRestoreBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "rotateCcw", size: 13, color: "var(--gold)" }), "Restore")))), sorted.length > 0 && /* @__PURE__ */ React.createElement("div", { style: styles.deletedGroupHead }, "Songs")), /* @__PURE__ */ React.createElement("div", { style: styles.deletedList }, sorted.map((s) => {
       const left = deletedDaysLeft(s.deletedAt);
       return /* @__PURE__ */ React.createElement("div", { key: s.id, style: styles.deletedRow }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: styles.rowTitle }, s.title || "Untitled"), /* @__PURE__ */ React.createElement("div", { style: styles.deletedMeta }, "Deleted ", deletedAgo(s.deletedAt), s.deletedBy ? " by " + s.deletedBy : "", " \xB7 ", left === 1 ? "1 day" : left + " days", " left")), /* @__PURE__ */ React.createElement("button", { onClick: () => onRestore(s.id), style: styles.deletedRestoreBtn }, /* @__PURE__ */ React.createElement(Icon, { name: "rotateCcw", size: 13, color: "var(--gold)" }), "Restore"));
-    }), sorted.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "No deleted songs."))))
+    }), sorted.length === 0 && sortedShows.length === 0 && /* @__PURE__ */ React.createElement("div", { style: styles.emptyState }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 26, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, "Nothing deleted."))))
   );
 }
 function DriveFolderSettingsScreen({ initialUrl, onSave, onClose }) {
@@ -9627,6 +9990,7 @@ const rawStyles = {
   deletedMenuCount: { color: "var(--dim)", fontSize: 12, fontFamily: "var(--mono)" },
   deletedList: { display: "flex", flexDirection: "column", gap: 6 },
   deletedIntro: { fontSize: 12.5, color: "var(--dim)", lineHeight: 1.45, padding: "10px 2px 14px" },
+  deletedGroupHead: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--gold)", margin: "14px 2px 6px" },
   deletedRow: { display: "flex", alignItems: "center", gap: 12, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 12px 12px 16px" },
   deletedMeta: { fontSize: 12, color: "var(--dim)", marginTop: 3 },
   deletedRestoreBtn: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "transparent", border: "1.5px solid rgba(227,168,59,0.45)", color: "var(--gold)", borderRadius: 8, padding: "7px 11px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, cursor: "pointer" },
@@ -9673,14 +10037,20 @@ const rawStyles = {
   slStatNum: { fontFamily: "var(--mono)", fontSize: 16, color: "var(--text)", fontWeight: 500, lineHeight: 1.1 },
   slStatNumAccent: { color: "var(--gold)" },
   slStatLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 8, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--dim)", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  slSheetHead: { display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 10 },
-  slSheetNew: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
+  slSheetHead: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
+  slSheetNew: { background: "rgba(227,168,59,0.08)", border: "1px solid rgba(227,168,59,0.5)", borderRadius: 8, padding: "7px 12px", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
   slSwitchRow: { display: "flex", alignItems: "flex-start", gap: 9, borderRadius: 11, padding: 9, border: "1px solid transparent", marginBottom: 3 },
   slSwitchRowCur: { background: "rgba(227,168,59,0.07)", border: "1px solid rgba(227,168,59,0.3)" },
   slSwitchStar: { width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", marginTop: -1, padding: 0 },
   slSwitchRowMain: { flex: 1, minWidth: 0, background: "none", border: "none", textAlign: "left", cursor: "pointer", padding: 0, paddingTop: 3 },
   slSwitchName: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, color: "var(--text)" },
   slSwitchSub: { fontFamily: "var(--mono)", fontSize: 9.5, color: "var(--dim)", marginTop: 3 },
+  slSwitchEmpty: { fontFamily: "var(--body)", fontSize: 13.5, color: "var(--dim)", padding: "6px 9px 10px" },
+  slPastHead: { display: "flex", alignItems: "center", gap: 7, width: "100%", background: "none", border: "none", borderTop: "1px solid var(--line)", marginTop: 8, padding: "14px 0 8px", cursor: "pointer", textAlign: "left", fontFamily: "var(--display)", fontWeight: 700, fontSize: 17, color: "var(--text)" },
+  showSwipeWrap: { position: "relative", borderRadius: 11, overflow: "hidden", marginBottom: 3 },
+  showUnderDup: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-start", background: "var(--gold)", borderRadius: 11 },
+  showUnderDel: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 11 },
+  showActionBtn: { width: SHOW_REVEAL_PX, background: "none", border: "none", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer", padding: 0 },
   slSwitchEdit: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 10, cursor: "pointer", flexShrink: 0, marginTop: 3 },
   slToggleRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 16 },
   slToggleTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14.5, color: "var(--text)", display: "flex", alignItems: "center", gap: 6 },
