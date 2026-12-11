@@ -733,6 +733,188 @@ function useSwipeToClose(onClose, fromButtons) {
   }, []);
   return { swipeX, swiping, handleSwipeStart, handleWheel };
 }
+const SHEET_CLOSE_PX = 100;
+function sheetAtTop(target, cardEl) {
+  for (let el = target; el && el !== cardEl.parentElement; el = el.parentElement) {
+    if (el.scrollTop > 0) return false;
+    if (el === cardEl) break;
+  }
+  return true;
+}
+function sheetBlocked(target) {
+  if (!target || !target.closest) return true;
+  if (target.closest("input, textarea, select, [contenteditable='true'], [data-swipe-ignore]:not([data-show-row])")) return true;
+  return false;
+}
+function useSheetDrag(onClose, enabled = true) {
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const st = useRef(null);
+  const closing = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  function finish(dy, fast, cardEl) {
+    setDragging(false);
+    if (dy > SHEET_CLOSE_PX || fast && dy > 30) {
+      if (closing.current) return;
+      closing.current = true;
+      setDragY(cardEl ? cardEl.getBoundingClientRect().height + 40 : 600);
+      setTimeout(() => closeRef.current(), 200);
+    } else {
+      setDragY(0);
+    }
+  }
+  function begin(e, x, y) {
+    if (!enabled || closing.current || st.current) return null;
+    const cardEl = e.currentTarget;
+    if (e.target.closest && e.target.closest("[data-sheet]") !== cardEl) return null;
+    if (sheetBlocked(e.target) || !sheetAtTop(e.target, cardEl)) return null;
+    return { x, y, t: Date.now(), lastY: y, lastT: Date.now(), committed: false, cardEl };
+  }
+  function move(x, y, slop) {
+    const g = st.current;
+    if (!g) return false;
+    const dx = x - g.x, dy = y - g.y;
+    if (!g.committed) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < slop) return true;
+      if (dy <= 0 || Math.abs(dx) > dy) return false;
+      g.committed = true;
+      setDragging(true);
+    }
+    g.prevY = g.lastY;
+    g.prevT = g.lastT;
+    g.lastY = y;
+    g.lastT = Date.now();
+    setDragY(Math.max(0, dy));
+    return true;
+  }
+  function end(y) {
+    const g = st.current;
+    st.current = null;
+    if (!g || !g.committed) return false;
+    const dt = Math.max(1, g.lastT - (g.prevT || g.t));
+    const fast = (g.lastY - (g.prevY || g.y)) / dt > 0.5;
+    finish(y - g.y, fast, g.cardEl);
+    return true;
+  }
+  function onTouchStart(e) {
+    const t = e.touches && e.touches[0];
+    if (!t || e.touches.length > 1) return;
+    const g = begin(e, t.clientX, t.clientY);
+    if (!g) return;
+    st.current = g;
+    const tm = (ev) => {
+      const p = ev.touches && ev.touches[0];
+      if (!p) return;
+      if (!move(p.clientX, p.clientY, 1)) {
+        stop();
+        st.current = null;
+        return;
+      }
+      if (st.current && st.current.committed) ev.preventDefault();
+    };
+    const te = (ev) => {
+      const p = ev.changedTouches && ev.changedTouches[0];
+      stop();
+      end(p ? p.clientY : g.lastY);
+    };
+    const tc = () => {
+      stop();
+      st.current = null;
+      setDragging(false);
+      setDragY(0);
+    };
+    function stop() {
+      window.removeEventListener("touchmove", tm);
+      window.removeEventListener("touchend", te);
+      window.removeEventListener("touchcancel", tc);
+    }
+    window.addEventListener("touchmove", tm, { passive: false });
+    window.addEventListener("touchend", te);
+    window.addEventListener("touchcancel", tc);
+  }
+  function onPointerDown(e) {
+    if (e.pointerType === "touch" || e.button !== 0) return;
+    const g = begin(e, e.clientX, e.clientY);
+    if (!g) return;
+    st.current = g;
+    const id = e.pointerId;
+    const pm = (ev) => {
+      if (ev.pointerId !== id) return;
+      if (!move(ev.clientX, ev.clientY, 10)) {
+        stop();
+        st.current = null;
+        return;
+      }
+      if (st.current && st.current.committed) {
+        ev.preventDefault();
+        document.body.style.userSelect = "none";
+      }
+    };
+    const pu = (ev) => {
+      if (ev.pointerId !== id) return;
+      stop();
+      if (end(ev.clientY)) {
+        const swallow = (c) => {
+          c.stopPropagation();
+          c.preventDefault();
+        };
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+      }
+    };
+    const pc = (ev) => {
+      if (ev.pointerId !== id) return;
+      stop();
+      st.current = null;
+      setDragging(false);
+      setDragY(0);
+    };
+    function stop() {
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", pm);
+      window.removeEventListener("pointerup", pu);
+      window.removeEventListener("pointercancel", pc);
+    }
+    window.addEventListener("pointermove", pm);
+    window.addEventListener("pointerup", pu);
+    window.addEventListener("pointercancel", pc);
+  }
+  const wheel = useRef(null);
+  function onWheel(e) {
+    const native = e.nativeEvent || e;
+    if (!enabled || closing.current || native._sheetClaimed || e.ctrlKey) return;
+    native._sheetClaimed = true;
+    if (e.target.closest && e.target.closest("[data-sheet]") !== e.currentTarget) return;
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    let w = wheel.current;
+    if (!w) {
+      const ok = e.deltaY < 0 && Math.abs(e.deltaY) > Math.abs(e.deltaX) && !sheetBlocked(e.target) && sheetAtTop(e.target, e.currentTarget);
+      w = wheel.current = { dy: 0, dead: !ok, timer: null, cardEl: e.currentTarget };
+    }
+    clearTimeout(w.timer);
+    w.timer = setTimeout(() => {
+      const done = wheel.current;
+      wheel.current = null;
+      if (!done || done.dead || done.dy === 0) return;
+      finish(done.dy, false, done.cardEl);
+    }, 160);
+    if (w.dead) return;
+    w.dy = Math.max(0, w.dy - e.deltaY * k);
+    setDragging(true);
+    setDragY(w.dy);
+  }
+  useEffect(() => () => {
+    if (wheel.current) clearTimeout(wheel.current.timer);
+  }, []);
+  return {
+    on: enabled ? { "data-sheet": "", onTouchStartCapture: onTouchStart, onPointerDownCapture: onPointerDown, onWheel } : { "data-sheet": "" },
+    card(style) {
+      const base = style && style.transition && style.transition !== "none" ? style.transition + ", " : "";
+      return { ...style, translate: dragY ? "0 " + dragY + "px" : void 0, transition: base + (dragging ? "translate 0s" : "translate 0.25s ease") };
+    }
+  };
+}
 function useSwipeBackPopup(onClose) {
   const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose, true);
   return {
@@ -998,7 +1180,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta1";
+const APP_VERSION = "2.3.0-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -4888,7 +5070,7 @@ function App() {
   ), /* @__PURE__ */ h(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ h(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ h("div", { style: styles.toast }, toast))));
 }
 function ViewPickerModal({ views, currentViewId, onPick }) {
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop }, /* @__PURE__ */ h("div", { style: styles.modalCard }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "You can change this from the menu."), /* @__PURE__ */ h("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...styles.modalCardFixed } }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "You can change this from the menu."), /* @__PURE__ */ h("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
     const v = views[vid];
     if (!v) return null;
     const active = vid === currentViewId;
@@ -5407,6 +5589,7 @@ async function buildSetlistPdf(show, date, sets, perPage, numbers, margin) {
   return { pdf: new Blob([pdfFromJpegs(images)], { type: "application/pdf" }), pages: images.map((im) => im.blob) };
 }
 function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const [fmtId, setFmtId] = useState("titles");
   const [perPage, setPerPage] = useState(1);
@@ -5470,10 +5653,11 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1e4);
   }
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, maxHeight: "100%", overflowY: "auto", ...swipe.card }, onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ h("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ h("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ h("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ h("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ h("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ h("span", null, "Song numbers"), /* @__PURE__ */ h("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ h("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ h("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ h("span", null, "Margins"), /* @__PURE__ */ h(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ h("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ h("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ h("span", null, label), /* @__PURE__ */ h("span", { style: styles.wsCount }, /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ h("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share / Print PDF" : "Making the PDF\u2026"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto", ...swipe.card }), onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ h("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ h("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ h("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ h("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ h("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ h("span", null, "Song numbers"), /* @__PURE__ */ h("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ h("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ h("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ h("span", null, "Margins"), /* @__PURE__ */ h(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ h("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ h("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ h("span", null, label), /* @__PURE__ */ h("span", { style: styles.wsCount }, /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ h("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share / Print PDF" : "Making the PDF\u2026"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
 }
 const SHOW_REVEAL_PX = 100;
 function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const { upcoming, past } = splitShows(setlists, now);
   const [pastOpen, setPastOpen] = useState(() => past.some((s) => s.id === activeId));
@@ -5523,7 +5707,7 @@ function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onP
       isCur && /* @__PURE__ */ h("button", { style: styles.slSwitchEdit, onClick: onEditCurrent }, "Edit \u203A")
     );
   };
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...swipe.card }, onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, /* @__PURE__ */ h("div", { style: styles.slSheetHead }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, /* @__PURE__ */ h("div", { style: styles.slSheetHead }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
 }
 function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowStyle, children }) {
   const wrapRef = useRef(null);
@@ -5643,6 +5827,7 @@ function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowS
   ));
 }
 function SetlistEditForm({ mode, setlist, copySource, canDelete, hasCurrent, defaultSetlistId, onSave, onDelete, onDuplicate, onClose, stats }) {
+  const sheet = useSheetDrag(onClose);
   const shape = setlist || copySource;
   const [venue, setVenue] = useState(shape ? shape.venue || shape.name || "" : "");
   const [date, setDate] = useState(setlist ? setlist.date || "" : "");
@@ -5661,7 +5846,7 @@ function SetlistEditForm({ mode, setlist, copySource, canDelete, hasCurrent, def
   const showName = setlist && (setlist.venue || setlist.name) || "this show";
   const stepCount = (d) => setSetCount((n) => Math.max(1, Math.min(6, n + d)));
   const stepBreak = (d) => setBreakMin((n) => Math.max(0, Math.min(120, n + d)));
-  return /* @__PURE__ */ h("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, maxHeight: "100%", overflowY: "auto" }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ h(ShowStats, { ...stats }), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ h("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ h("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ h("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ h("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && (hasCurrent || copySource) && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ h("div", { style: styles.slStartRow }, /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, copySource ? `Copy ${copyName} \xB7 ${copySongs} songs` : "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ h("div", { style: styles.slToggleRow }, /* @__PURE__ */ h("div", { style: styles.slToggleTitle }, /* @__PURE__ */ h(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto" }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ h(ShowStats, { ...stats }), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ h("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ h("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ h("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ h("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && (hasCurrent || copySource) && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ h("div", { style: styles.slStartRow }, /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, copySource ? `Copy ${copyName} \xB7 ${copySongs} songs` : "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ h("div", { style: styles.slToggleRow }, /* @__PURE__ */ h("div", { style: styles.slToggleTitle }, /* @__PURE__ */ h(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ h(
     "button",
     {
       style: { ...styles.slToggleSwitch, ...isDefault ? styles.slToggleSwitchOn : {} },
@@ -7967,6 +8152,7 @@ function LinksListEditor({ value, onChange, onFieldBlur, songId, songTitle, hide
   ));
 }
 function AddRecordingSheet({ songId, songTitle, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const uploadCtx = React.useContext(UploadContext);
   const inputRef = useRef(null);
@@ -8017,7 +8203,7 @@ function AddRecordingSheet({ songId, songTitle, onClose }) {
     });
     onClose();
   }
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Add audio"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, songTitle), /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Add audio"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, songTitle), /* @__PURE__ */ h(
     "input",
     {
       ref: inputRef,
@@ -8265,6 +8451,7 @@ function RecordSheet({ songId, songTitle, existingNames, onClose, onChooseFile }
   const base = cleanName.toLowerCase().indexOf(song.toLowerCase()) === 0 ? cleanName : song + " " + cleanName;
   const previewFilename = base + "." + recMimeToExt(mimeType || pickRecMime());
   const canDismiss = !saving && !blob && (phase === "idle" || phase === "denied" || phase === "error");
+  const sheet = useSheetDrag(onClose, canDismiss);
   async function save() {
     if (!blob || saving || !uploadCtx) return;
     if (blob.size > MAX_UPLOAD_BYTES) {
@@ -8294,7 +8481,7 @@ function RecordSheet({ songId, songTitle, existingNames, onClose, onChooseFile }
     border: "3px solid var(--gold)"
   };
   const stopCircle = { ...bigCircle, border: "3px solid var(--needs)" };
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: canDismiss ? onClose : void 0 }, /* @__PURE__ */ h("div", { style: styles.modalCard, onClick: (e) => e.stopPropagation() }, phase === "idle" && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Record audio"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, songTitle), /* @__PURE__ */ h("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "10px 0 4px" } }, /* @__PURE__ */ h("button", { onClick: start, style: bigCircle, "aria-label": "Start recording" }, /* @__PURE__ */ h("span", { style: { width: 34, height: 34, borderRadius: "50%", background: "var(--needs)" } })), /* @__PURE__ */ h("div", { style: { fontSize: 12, color: "var(--dim)" } }, "Tap to start recording")), /* @__PURE__ */ h("button", { onClick: () => {
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: canDismiss ? onClose : void 0 }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...canDismiss ? {} : styles.modalCardFixed }), onClick: (e) => e.stopPropagation() }, phase === "idle" && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Record audio"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, songTitle), /* @__PURE__ */ h("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: 12, padding: "10px 0 4px" } }, /* @__PURE__ */ h("button", { onClick: start, style: bigCircle, "aria-label": "Start recording" }, /* @__PURE__ */ h("span", { style: { width: 34, height: 34, borderRadius: "50%", background: "var(--needs)" } })), /* @__PURE__ */ h("div", { style: { fontSize: 12, color: "var(--dim)" } }, "Tap to start recording")), /* @__PURE__ */ h("button", { onClick: () => {
     onClose();
     if (onChooseFile) onChooseFile();
   }, style: { ...styles.modalCancel, width: "100%", flex: "none", marginTop: 12 } }, "Choose a file instead")), phase === "denied" && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Microphone is off"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, songTitle), /* @__PURE__ */ h("div", { style: { fontSize: 13, color: "var(--text)", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 8, padding: "11px 12px", lineHeight: 1.5 } }, "Recording needs microphone access. Turn it on for this site in your browser settings, then try again."), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 8, marginTop: 14 } }, /* @__PURE__ */ h("button", { onClick: () => {
@@ -8501,6 +8688,7 @@ function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange,
   );
 }
 function ZoomControl({ onBeforeReload, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const [draftPct, setDraftPct] = useState(Math.round(UI_SCALE * 100));
   const hasOverride = getManualZoomOverride() != null;
@@ -8520,7 +8708,7 @@ function ZoomControl({ onBeforeReload, onClose }) {
     if (onBeforeReload) onBeforeReload();
     forceFullReload();
   }
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Zoom"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "Adjust text and UI size for this device \u2014 drag left to fit more on screen, right to make it bigger. The app reloads to apply, and you'll land right back where you were."), /* @__PURE__ */ h("div", { style: styles.zoomSliderRow }, /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Zoom"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "Adjust text and UI size for this device \u2014 drag left to fit more on screen, right to make it bigger. The app reloads to apply, and you'll land right back where you were."), /* @__PURE__ */ h("div", { style: styles.zoomSliderRow }, /* @__PURE__ */ h(
     "input",
     {
       type: "range",
@@ -8534,6 +8722,7 @@ function ZoomControl({ onBeforeReload, onClose }) {
   ), /* @__PURE__ */ h("div", { style: styles.zoomPctLabel }, draftPct, "%")), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 8, marginTop: 14 } }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.modalCancel }, "Cancel"), hasOverride && /* @__PURE__ */ h("button", { onClick: resetToDefault, style: styles.modalCancel }, "Reset to default"), /* @__PURE__ */ h("button", { onClick: apply, style: styles.modalConfirm }, "Apply"))));
 }
 function TagPickerSheet({ songTags, knownTags, onToggle, onCreateTag, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const [newTag, setNewTag] = useState("");
   const allTags = useMemo(() => {
@@ -8551,7 +8740,7 @@ function TagPickerSheet({ songTags, knownTags, onToggle, onCreateTag, onClose })
     }
     setNewTag("");
   }
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Tags"), /* @__PURE__ */ h("div", { style: { display: "flex", flexDirection: "column", gap: 2, marginTop: 8 } }, allTags.map((tag) => {
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Tags"), /* @__PURE__ */ h("div", { style: { display: "flex", flexDirection: "column", gap: 2, marginTop: 8 } }, allTags.map((tag) => {
     const active = songTags.includes(tag);
     return /* @__PURE__ */ h(
       "button",
@@ -8609,9 +8798,10 @@ function TagPickerSheet({ songTags, knownTags, onToggle, onCreateTag, onClose })
   )), /* @__PURE__ */ h("button", { onClick: onClose, style: { ...styles.modalCancel, marginTop: 12, width: "100%" } }, "Done")));
 }
 function AddSectionModal({ onClose, onAdd }) {
+  const sheet = useSheetDrag(onClose);
   const [kind, setKind] = useState(null);
   const [name, setName] = useState("");
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ h("div", { style: styles.modalCard, onClick: (e) => e.stopPropagation() }, !kind ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Add a section"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "What kind of section is this?"), /* @__PURE__ */ h("button", { onClick: () => setKind("text"), style: styles.modalOption }, /* @__PURE__ */ h("div", { style: styles.modalOptionTitle }, "Small"), /* @__PURE__ */ h("div", { style: styles.modalOptionDesc }, "A few words, like Key or Alex \u2014 Instrument")), /* @__PURE__ */ h("button", { onClick: () => setKind("textarea"), style: styles.modalOption }, /* @__PURE__ */ h("div", { style: styles.modalOptionTitle }, "Large"), /* @__PURE__ */ h("div", { style: styles.modalOptionDesc }, "Longer text, like General Notes")), /* @__PURE__ */ h("button", { onClick: onClose, style: styles.modalCancel }, "Cancel")) : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Name this section"), /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card(styles.modalCard), onClick: (e) => e.stopPropagation() }, !kind ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Add a section"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "What kind of section is this?"), /* @__PURE__ */ h("button", { onClick: () => setKind("text"), style: styles.modalOption }, /* @__PURE__ */ h("div", { style: styles.modalOptionTitle }, "Small"), /* @__PURE__ */ h("div", { style: styles.modalOptionDesc }, "A few words, like Key or Alex \u2014 Instrument")), /* @__PURE__ */ h("button", { onClick: () => setKind("textarea"), style: styles.modalOption }, /* @__PURE__ */ h("div", { style: styles.modalOptionTitle }, "Large"), /* @__PURE__ */ h("div", { style: styles.modalOptionDesc }, "Longer text, like General Notes")), /* @__PURE__ */ h("button", { onClick: onClose, style: styles.modalCancel }, "Cancel")) : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Name this section"), /* @__PURE__ */ h(
     "input",
     {
       autoFocus: true,
@@ -8714,6 +8904,7 @@ function DriveFolderSettingsScreen({ initialUrl, onSave, onClose }) {
   );
 }
 function ManualLinkModal({ file, songs, onLink, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const [query, setQuery] = useState("");
   const [pickedSong, setPickedSong] = useState(null);
   const [name, setName] = useState("Recording");
@@ -8722,7 +8913,7 @@ function ManualLinkModal({ file, songs, onLink, onClose }) {
     if (!q) return [];
     return (songs || []).filter((s) => stripPunctuationForSearch((s.title || "").toLowerCase()).includes(q)).slice(0, 8);
   }, [songs, query]);
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ h("div", { style: styles.modalCard, onClick: (e) => e.stopPropagation() }, !pickedSong ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Link to a song"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, file.filename), /* @__PURE__ */ h("div", { style: { position: "relative" } }, /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card(styles.modalCard), onClick: (e) => e.stopPropagation() }, !pickedSong ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Link to a song"), /* @__PURE__ */ h("div", { style: styles.manualLinkFileName }, file.filename), /* @__PURE__ */ h("div", { style: { position: "relative" } }, /* @__PURE__ */ h(
     Icon,
     {
       name: "search",
@@ -9177,6 +9368,7 @@ function timeAgo(dateStr) {
   return days + "d ago";
 }
 function UndoHistoryModal({ songId, songTitle, onUndo, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const [entries, setEntries] = useState(null);
   const [undoing, setUndoing] = useState(null);
@@ -9203,7 +9395,7 @@ function UndoHistoryModal({ songId, songTitle, onUndo, onClose }) {
     setUndoing(null);
   }
   var hasEntries = entries && entries.length > 0;
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, maxHeight: "80vh", display: "flex", flexDirection: "column", ...swipe.card }, onClick: function(e) {
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "80vh", display: "flex", flexDirection: "column", ...swipe.card }), onClick: function(e) {
     e.stopPropagation();
   } }, /* @__PURE__ */ h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 } }, /* @__PURE__ */ h("div", null, /* @__PURE__ */ h("div", { style: styles.modalTitle }, /* @__PURE__ */ h(Icon, { name: "clock", size: 15, color: "var(--dim)", style: { marginRight: 6, verticalAlign: "-2px" } }), "Edit History"), songTitle && /* @__PURE__ */ h("div", { style: { fontSize: 12, color: "var(--dim)", marginTop: 2 } }, songTitle)), /* @__PURE__ */ h("button", { onClick: onClose, style: { ...styles.metaIconBtn, padding: 4 }, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "x", size: 16, color: "var(--dim)" }))), /* @__PURE__ */ h("div", { style: { flex: 1, overflowY: "auto", margin: "0 -6px", padding: "0 6px" } }, entries === null ? /* @__PURE__ */ h("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, /* @__PURE__ */ h(Icon, { name: "loader", size: 18, color: "var(--dim)", className: "spin" })) : !hasEntries ? /* @__PURE__ */ h("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, "No recent changes to undo.") : entries.map(function(entry) {
     var isUndone = undone.has(entry.id);
@@ -9234,6 +9426,7 @@ function UndoHistoryModal({ songId, songTitle, onUndo, onClose }) {
   }))));
 }
 function GlobalUndoHistoryModal({ onUndo, onUndoGeneral, onClose }) {
+  const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const [entries, setEntries] = useState(null);
   const [undoing, setUndoing] = useState(null);
@@ -9270,7 +9463,7 @@ function GlobalUndoHistoryModal({ onUndo, onUndoGeneral, onClose }) {
     setUndoing(null);
   }
   var hasEntries = entries && entries.length > 0;
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, maxHeight: "80vh", display: "flex", flexDirection: "column", ...swipe.card }, onClick: function(e) {
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "80vh", display: "flex", flexDirection: "column", ...swipe.card }), onClick: function(e) {
     e.stopPropagation();
   } }, /* @__PURE__ */ h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 } }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, /* @__PURE__ */ h(Icon, { name: "clock", size: 15, color: "var(--dim)", style: { marginRight: 6, verticalAlign: "-2px" } }), "Recent Edits"), /* @__PURE__ */ h("button", { onClick: onClose, style: { ...styles.metaIconBtn, padding: 4 }, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "x", size: 16, color: "var(--dim)" }))), /* @__PURE__ */ h("div", { style: { flex: 1, overflowY: "auto", margin: "0 -6px", padding: "0 6px" } }, entries === null ? /* @__PURE__ */ h("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, /* @__PURE__ */ h(Icon, { name: "loader", size: 18, color: "var(--dim)", className: "spin" })) : !hasEntries ? /* @__PURE__ */ h("div", { style: { textAlign: "center", padding: 20, color: "var(--dim)", fontSize: 13 } }, "No recent edits.") : entries.map(function(entry) {
     var isUndone = undone.has(entry.id);
@@ -10464,6 +10657,9 @@ const rawStyles = {
   // Edit Show Details sits over the setlist with it dimmed behind (2.1.0-beta2).
   // 2.3.0: every pop-up is a bottom sheet: it slides up from the bottom with a
   // grab handle (drawn as the card's background image), the page dimmed behind.
+  // A sheet that can't be closed right now ("Who's viewing?", a recording in
+  // progress) has no grab handle.
+  modalCardFixed: { backgroundImage: "none" },
   modalBackdropDim: { background: "rgba(0,0,0,0.6)" },
   modalBackdrop: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", zIndex: 50, paddingTop: 40, animation: "sheetFade 0.2s ease" },
   modalCard: { background: "var(--surface)", backgroundImage: SHEET_GRABBER, backgroundRepeat: "no-repeat", backgroundPosition: "center 6px", border: "none", borderTop: "1px solid var(--line)", borderRadius: "14px 14px 0 0", padding: "22px 20px calc(20px + env(safe-area-inset-bottom))", width: "100%", maxWidth: 640, maxHeight: "100%", overflowY: "auto", boxSizing: "border-box", animation: "sheetUp 0.28s cubic-bezier(0.32, 0.72, 0, 1)" },
