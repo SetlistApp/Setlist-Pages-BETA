@@ -8,8 +8,8 @@
   --sw-line: #2c2c30;
   --sw-text: #f1ede4;
   --sw-dim: #8f8a83;
-  --sw-gold: #e3a83b;
-  --sw-gold-soft: rgba(227, 168, 59, 0.1);
+  --sw-gold: var(--gold, #e3a83b);   /* follows the Setlist app's Settings → Color */
+  --sw-gold-soft: rgba(var(--gold-rgb, 227, 168, 59), 0.1);
   --sw-wood: #1f1b17;
   --sw-display: 'Oswald', 'Arial Narrow', sans-serif;
   --sw-body: 'Inter', -apple-system, system-ui, sans-serif;
@@ -255,7 +255,7 @@
   min-height: 36px; padding: 6px 12px; border-radius: 9px; font-size: 15px;
   background: var(--sw-surface); border: 1px solid var(--sw-line); color: var(--sw-text);
 }
-.sw-wd.sw-t-perfect { border-color: rgba(227, 168, 59, 0.6); }
+.sw-wd.sw-t-perfect { border-color: rgba(var(--gold-rgb, 227, 168, 59), 0.6); }
 .sw-wd.sw-t-family { border-style: dashed; border-color: #5d5a62; }
 
 /* ---------- Word sheet ---------- */
@@ -296,7 +296,7 @@
 .sw-link { color: var(--sw-gold); font-weight: 500; padding: 4px; }
 .sw-wkey { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 16px; font-family: var(--sw-mono); font-size: 10px; color: var(--sw-dim); }
 .sw-wkey i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--sw-line); background: var(--sw-surface); }
-.sw-wkey i.sw-t-perfect { border-color: rgba(227, 168, 59, 0.6); }
+.sw-wkey i.sw-t-perfect { border-color: rgba(var(--gold-rgb, 227, 168, 59), 0.6); }
 .sw-wkey i.sw-t-family { border-style: dashed; border-color: #5d5a62; }
 .sw-wnote { margin-top: 16px; font-size: 11.5px; color: var(--sw-dim); }
 /* Synonyms / Antonyms: one list */
@@ -338,7 +338,7 @@
 
 .sw-vr-white { fill: #d9d3c7; stroke: var(--sw-bg); stroke-width: 0.8; }
 .sw-vr-black { fill: #2a292e; }
-.sw-vr-sel { fill: rgba(227, 168, 59, 0.35); }
+.sw-vr-sel { fill: rgba(var(--gold-rgb, 227, 168, 59), 0.35); }
 .sw-vr-move, .sw-vr-stay { stroke-width: 2.6; stroke-linecap: round; }
 .sw-vr-move { stroke: var(--sw-gold); }
 .sw-vr-stay { stroke: #6b6660; }
@@ -361,7 +361,7 @@
 .sw-gold { color: var(--sw-gold); }
 .sw-lockbtn {
   flex-shrink: 0; font-family: var(--sw-display); font-weight: 600; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase;
-  border: 1px solid rgba(227, 168, 59, 0.55); color: var(--sw-gold); border-radius: 9px; padding: 8px 12px; min-height: 36px;
+  border: 1px solid rgba(var(--gold-rgb, 227, 168, 59), 0.55); color: var(--sw-gold); border-radius: 9px; padding: 8px 12px; min-height: 36px;
 }
 .sw-lockbtn.sw-on { background: var(--sw-gold); color: var(--sw-bg); }
 .sw-opt {
@@ -383,7 +383,7 @@
 .sw-grph span { color: var(--sw-dim); }
 .sw-thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
 .sw-thumb { border: 1.5px solid var(--sw-line); border-radius: 8px; overflow: hidden; line-height: 0; }
-.sw-thumb.sw-on { border-color: var(--sw-gold); box-shadow: 0 0 0 2px rgba(227, 168, 59, 0.35); }
+.sw-thumb.sw-on { border-color: var(--sw-gold); box-shadow: 0 0 0 2px rgba(var(--gold-rgb, 227, 168, 59), 0.35); }
 .sw-thumb svg { display: block; }
 .sw-more {
   width: 100%; min-height: 40px; border: 1px dashed var(--sw-line); border-radius: 10px; color: var(--sw-text);
@@ -560,14 +560,14 @@
    capitals without the "#", drawn over the invisible typed line, unless the cursor is on that line. */
 .sw-ta.sw-one { color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--sw-text); }
 .sw-ta.sw-one::placeholder { color: var(--sw-dim); -webkit-text-fill-color: var(--sw-dim); }
-.sw-ta.sw-one::selection { background: rgba(227, 168, 59, 0.32); }
+.sw-ta.sw-one::selection { background: rgba(var(--gold-rgb, 227, 168, 59), 0.32); }
 .sw-box .sw-mirror { color: var(--sw-text); }
 .sw-tl { color: var(--sw-gold); position: relative; }
 .sw-tlas { visibility: hidden; }   /* the title line as typed, keeping its room */
 .sw-tlcap {
   position: absolute; left: 0; top: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   line-height: 25.6px;   /* centred in the line, like the section names before the one-box editor (.sw-tag) */
-  font-family: var(--sw-display); font-weight: 600; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+  font-family: var(--sw-display); font-weight: 600; font-size: 12px; letter-spacing: 0.1em; text-transform: none;   /* Title Case, made in titleCase() (2.3.0-beta3) */
 }
 .sw-gs {
   position: absolute; right: 0; height: 25.6px; display: flex; align-items: center; white-space: nowrap;
@@ -577,6 +577,7 @@
 .sw-addsec { width: auto; min-height: 40px; border: 0; padding: 0; text-align: left; }
 .sw-countbar { display: flex; justify-content: flex-end; margin: -6px 0 6px; }
 .sw-countbar .sw-switch { font-size: 12px; color: var(--sw-dim); }
+.sw-songbar .sw-switch { font-size: 12px; color: var(--sw-dim); }   /* the switch on the Saved row inside the Setlist app */
 /* Counts & rhymes hidden: plain lyrics, full width */
 .sw-nocounts .sw-lg, .sw-nocounts .sw-gutter, .sw-nocounts .sw-scheme { display: none; }
 .sw-nocounts .sw-u { text-decoration: none; }

@@ -123,6 +123,43 @@ function computeAutoScale() {
   return 1.5;
 }
 const UI_SCALE = getManualZoomOverride() || computeAutoScale();
+const PREF_ACCENT_KEY = "bandSetlist_accent";
+const ACCENT_COLORS = [
+  { id: "red", label: "Red", hex: "#F04C55" },
+  { id: "orange", label: "Orange", hex: "#FE7E3C" },
+  { id: "gold", label: "Gold", hex: "#E3A83B" },
+  { id: "lime", label: "Lime", hex: "#C6E548" },
+  { id: "green", label: "Green", hex: "#3EC873" },
+  { id: "teal", label: "Teal", hex: "#46D6D1" },
+  { id: "blue", label: "Blue", hex: "#54B4F2" },
+  { id: "purple", label: "Purple", hex: "#AB85F4" },
+  { id: "pink", label: "Pink", hex: "#F483B8" },
+  { id: "silver", label: "Silver", hex: "#CFCFD4" }
+];
+function getAccentId() {
+  try {
+    const id = localStorage.getItem(PREF_ACCENT_KEY);
+    return ACCENT_COLORS.some((c) => c.id === id) ? id : "gold";
+  } catch (e) {
+    return "gold";
+  }
+}
+function applyAccent(id) {
+  const c = ACCENT_COLORS.find((x) => x.id === id) || ACCENT_COLORS[2];
+  const st = typeof document !== "undefined" && document.documentElement && document.documentElement.style;
+  if (!st || typeof st.setProperty !== "function") return;
+  st.setProperty("--accent", c.hex);
+  st.setProperty("--accent-rgb", [1, 3, 5].map((i) => parseInt(c.hex.slice(i, i + 2), 16)).join(", "));
+}
+function setAccentId(id) {
+  try {
+    if (id === "gold") localStorage.removeItem(PREF_ACCENT_KEY);
+    else localStorage.setItem(PREF_ACCENT_KEY, id);
+  } catch (e) {
+  }
+  applyAccent(id);
+}
+applyAccent(getAccentId());
 const SCALABLE_NUMERIC_PROPS = /* @__PURE__ */ new Set([
   "fontSize",
   "padding",
@@ -325,6 +362,12 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("circle", { cx: "12", cy: "12", r: "9.5" }), /* @__PURE__ */ h("line", { x1: "12", y1: "11", x2: "12", y2: "16.5" }), /* @__PURE__ */ h("circle", { cx: "12", cy: "7.6", r: ".6", fill: color }));
     case "link":
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("path", { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }), /* @__PURE__ */ h("path", { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }));
+    case "gear":
+      return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("circle", { cx: "12", cy: "12", r: "3" }), /* @__PURE__ */ h("path", { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }));
+    case "eyeOff":
+      return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("path", { d: "M9.9 4.2A9 9 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.7 2.7" }), /* @__PURE__ */ h("path", { d: "M6.6 6.6A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.4-1.6" }), /* @__PURE__ */ h("path", { d: "M9.9 9.9a3 3 0 1 0 4.2 4.2" }), /* @__PURE__ */ h("line", { x1: "2", y1: "2", x2: "22", y2: "22" }));
+    case "upDown":
+      return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("polyline", { points: "7 9 12 4 17 9" }), /* @__PURE__ */ h("polyline", { points: "7 15 12 20 17 15" }));
     case "zoomIn":
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("circle", { cx: "11", cy: "11", r: "8" }), /* @__PURE__ */ h("line", { x1: "21", y1: "21", x2: "16.65", y2: "16.65" }), /* @__PURE__ */ h("line", { x1: "11", y1: "8", x2: "11", y2: "14" }), /* @__PURE__ */ h("line", { x1: "8", y1: "11", x2: "14", y2: "11" }));
     case "clock":
@@ -384,7 +427,7 @@ function defaultCollapsedState(song, sectionDefsById) {
   Object.keys(sectionDefsById).forEach((id) => {
     const def = sectionDefsById[id];
     if (!def || def.layout === "inline") return;
-    defaults[id] = def.type === "metronome" ? !(song.tempo != null && String(song.tempo).trim() !== "") : !sectionHasData(def, song);
+    defaults[id] = id === "recording" ? false : def.type === "metronome" ? !(song.tempo != null && String(song.tempo).trim() !== "") : !sectionHasData(def, song);
   });
   return defaults;
 }
@@ -1180,7 +1223,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta2";
+const APP_VERSION = "2.3.0-beta3";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -2505,6 +2548,7 @@ function App() {
   const [originalsOrder, setOriginalsOrder] = useState([]);
   const [activeViewId, setActiveViewId] = useState("view5");
   const [showTodoScreen, setShowTodoScreen] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [driveReview, setDriveReview] = useState({ duplicates: [], ambiguous: [], unmatched: [], applied: 0, alreadyLinked: 0 });
   const [showDriveReviewScreen, setShowDriveReviewScreen] = useState(false);
   const [showDriveFolderSettings, setShowDriveFolderSettings] = useState(false);
@@ -4718,7 +4762,8 @@ function App() {
       onRefresh: handleManualRefresh,
       refreshing,
       manualRefreshing,
-      onOpenZoom: () => setShowZoomControl(true)
+      onOpenZoom: () => setShowZoomControl(true),
+      onOpenSettings: () => setShowSettings(true)
     }
   ), showZoomControl && /* @__PURE__ */ h(ZoomControl, { onBeforeReload: saveReloadSnapshot, onClose: () => setShowZoomControl(false) }), showRecentlyDeleted && /* @__PURE__ */ h(
     RecentlyDeletedScreen,
@@ -4774,7 +4819,7 @@ function App() {
       },
       onClose: () => setShowDriveFolderSettings(false)
     }
-  ), showTodoScreen && currentPersonField && /* @__PURE__ */ h(
+  ), showSettings && /* @__PURE__ */ h(SettingsScreen, { onClose: () => setShowSettings(false) }), showTodoScreen && currentPersonField && /* @__PURE__ */ h(
     AllSongsTodoScreen,
     {
       songs,
@@ -4952,6 +4997,7 @@ function App() {
       })(),
       onSetAssignment: (targetSetName) => moveSongToSet(openSong.id, targetSetName),
       setlistName: activeSetlist ? activeSetlist.name || "setlist" : "",
+      setlistDate: activeSetlist ? activeSetlist.date : "",
       canUndo: undoLen > 0,
       canRedo: redoLen > 0,
       onUndo: performUndo,
@@ -5124,7 +5170,7 @@ function SearchStatus({ saveState, syncStatus, lastError, typing }) {
 function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError }) {
   return /* @__PURE__ */ h("div", { style: styles.topBar }, /* @__PURE__ */ h("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ h(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.burgerDot })), /* @__PURE__ */ h("div", { style: styles.searchField }, /* @__PURE__ */ h(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ h("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ h(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ h("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ h(Icon, { name: "x", size: 15, color: "var(--dim)" }))));
 }
-function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom }) {
+function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
   const act = (fn) => () => {
     onClose();
     fn();
@@ -5138,7 +5184,43 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
       "aria-label": "Viewing as"
     },
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ h("option", { key: vid, value: vid }, views[vid].name) : null)
-  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+}
+function SettingsScreen({ onClose }) {
+  const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose);
+  const [accent, setAccent] = useState(getAccentId);
+  return /* @__PURE__ */ h(
+    "div",
+    {
+      style: {
+        ...styles.todoScreenOverlay,
+        transform: `translateX(${swipeX}px)`,
+        transition: swiping ? "none" : "transform 0.25s ease",
+        boxShadow: swipeX > 0 ? "-8px 0 24px rgba(0,0,0,0.35)" : "none"
+      },
+      onTouchStart: handleSwipeStart,
+      onPointerDown: handleSwipeStart,
+      onWheel: handleWheel,
+      "data-settings-screen": ""
+    },
+    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Settings")),
+    /* @__PURE__ */ h("div", { style: styles.todoScreenBody }, /* @__PURE__ */ h("div", { style: styles.groupLabel }, "Color"), /* @__PURE__ */ h("div", { style: styles.groupCard }, ACCENT_COLORS.map((c, i) => /* @__PURE__ */ h(
+      "button",
+      {
+        key: c.id,
+        onClick: () => {
+          setAccentId(c.id);
+          setAccent(c.id);
+        },
+        style: { ...styles.settingsColorRow, ...i ? styles.settingsColorRowLine : {} },
+        "aria-pressed": accent === c.id,
+        "data-accent": c.id
+      },
+      /* @__PURE__ */ h("span", { style: { ...styles.settingsSwatch, background: c.hex } }),
+      /* @__PURE__ */ h("span", { style: styles.settingsColorName }, c.label),
+      accent === c.id && /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" })
+    ))))
+  );
 }
 function OverviewTabs({ activeTab, counts, onPick }) {
   return /* @__PURE__ */ h("div", { style: styles.utabs, role: "tablist" }, TABS.map((t) => {
@@ -7354,7 +7436,9 @@ function useHoldReorder(ids, onReorder) {
     const s = st.current;
     if (!s) return;
     const el = els.current[s.id];
-    if (el) el.style.transform = "translateY(" + (y - s.y0) + "px)";
+    const sc0 = el && el.closest("[data-detail-scroll]");
+    if (sc0 && s.sc0 == null) s.sc0 = sc0.scrollTop;
+    if (el) el.style.transform = "translateY(" + (y - s.y0 + (sc0 ? sc0.scrollTop - s.sc0 : 0)) + "px)";
     const list = others();
     const to = slotFor(y);
     s.to = to;
@@ -7853,7 +7937,7 @@ function Metronome({ bpm, onSetBpm }) {
     if (!el) return;
     el.style.background = on ? "var(--gold)" : "var(--surface)";
     el.style.borderColor = on ? "var(--gold)" : "var(--line)";
-    el.style.boxShadow = on ? "0 0 20px 1px rgba(227, 168, 59, 0.5)" : "none";
+    el.style.boxShadow = on ? "0 0 20px 1px rgba(var(--gold-rgb), 0.5)" : "none";
   }
   function stopLoop() {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -7990,7 +8074,7 @@ function Metronome({ bpm, onSetBpm }) {
       onContextMenu: (e) => e.preventDefault()
     },
     "+"
-  ), /* @__PURE__ */ h("button", { type: "button", style: styles.metroTap, onClick: handleTap }, "Tap")), /* @__PURE__ */ h("div", { style: styles.metroHint }, hint));
+  ), /* @__PURE__ */ h("button", { type: "button", style: styles.metroTap, onClick: handleTap }, "Tap")));
 }
 function LinksListEditor({ value, onChange, onFieldBlur, songId, songTitle, hideAddLink, hideInternalButtons }) {
   const uploadCtx = React.useContext(UploadContext);
@@ -8528,7 +8612,7 @@ function RecordSheet({ songId, songTitle, existingNames, onClose, onChooseFile }
     armClose ? "Tap again \u2014 discard recording" : blob ? "Discard & close" : "Close"
   )));
 }
-function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, onFieldBlur }) {
+function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, onFieldBlur, inCard }) {
   const rowsById = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, r])), [rows]);
   const [localIds, setLocalIds] = useState(rows.map((r) => r.id));
   const draggingIdRef = useRef(null);
@@ -8600,7 +8684,7 @@ function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, on
   function addRow() {
     onChange([...rows, { id: uid(), section: "", description: "", notes: "" }]);
   }
-  return /* @__PURE__ */ h("div", { style: styles.arrTable }, editMode && /* @__PURE__ */ h("div", { style: styles.arrEditBanner }, "Edit mode \u2014 drag to reorder, tap the trash icon to delete a row"), /* @__PURE__ */ h("div", { style: styles.arrHeaderRow }, editMode && /* @__PURE__ */ h("span", { style: styles.arrHandleSpacer }), /* @__PURE__ */ h("div", { ref: innerRef, style: styles.arrHeaderInner }, /* @__PURE__ */ h("span", { style: { ...styles.arrHeaderCell, flex: `0 0 ${colPct}%` } }, "Section"), /* @__PURE__ */ h("span", { onPointerDown: startColDrag, style: styles.arrColResizeHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h("span", { style: styles.arrColResizeBar })), /* @__PURE__ */ h("span", { style: { ...styles.arrHeaderCell, flex: `1 1 ${100 - colPct}%` } }, "Notes")), editMode && /* @__PURE__ */ h("span", { style: styles.arrDeleteSpacer })), localIds.map((id, idx) => {
+  return /* @__PURE__ */ h("div", { style: styles.arrTable }, editMode && /* @__PURE__ */ h("div", { style: styles.arrEditBanner }, "Edit mode \u2014 drag to reorder, tap the trash icon to delete a row"), (!inCard || editMode) && /* @__PURE__ */ h("div", { style: styles.arrHeaderRow }, editMode && /* @__PURE__ */ h("span", { style: styles.arrHandleSpacer }), /* @__PURE__ */ h("div", { ref: innerRef, style: styles.arrHeaderInner }, /* @__PURE__ */ h("span", { style: { ...styles.arrHeaderCell, flex: `0 0 ${colPct}%` } }, "Section"), /* @__PURE__ */ h("span", { onPointerDown: startColDrag, style: styles.arrColResizeHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h("span", { style: styles.arrColResizeBar })), /* @__PURE__ */ h("span", { style: { ...styles.arrHeaderCell, flex: `1 1 ${100 - colPct}%` } }, "Notes")), editMode && /* @__PURE__ */ h("span", { style: styles.arrDeleteSpacer })), /* @__PURE__ */ h("div", { style: inCard ? styles.arrCardBox : styles.arrPlainList }, localIds.map((id, idx) => {
     const r = rowsById[id];
     if (!r) return null;
     return /* @__PURE__ */ h(
@@ -8608,7 +8692,12 @@ function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, on
       {
         key: id,
         ref: setRowRef(id),
-        style: {
+        style: inCard ? {
+          display: "flex",
+          flexDirection: "column",
+          ...idx ? styles.arrCardRowLine : {},
+          ...activeDragId === id ? styles.dragging : {}
+        } : {
           display: "flex",
           flexDirection: "column",
           background: "var(--surface-raised)",
@@ -8625,7 +8714,7 @@ function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, on
           value: r.section,
           onChange: (e) => updateRow(id, { section: e.target.value }),
           onBlur: onFieldBlur,
-          style: { ...styles.arrCell, ...styles.arrTextarea, fontFamily: "var(--display)", fontWeight: 600, flex: `0 0 ${colPct}%` }
+          style: { ...styles.arrCell, ...styles.arrTextarea, ...inCard ? styles.arrCardCell : {}, fontFamily: "var(--display)", fontWeight: 600, flex: `0 0 ${colPct}%` }
         }
       ), /* @__PURE__ */ h(
         AutoGrowTextarea,
@@ -8633,7 +8722,7 @@ function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, on
           value: r.notes,
           onChange: (e) => updateRow(id, { notes: e.target.value }),
           onBlur: onFieldBlur,
-          style: { ...styles.arrCell, ...styles.arrTextarea, fontFamily: "var(--body)", flex: `1 1 ${100 - colPct}%`, borderRight: "none" }
+          style: { ...styles.arrCell, ...styles.arrTextarea, ...inCard ? styles.arrCardCell : {}, fontFamily: "var(--body)", flex: `1 1 ${100 - colPct}%`, borderRight: "none" }
         }
       )), editMode && /* @__PURE__ */ h(
         "button",
@@ -8647,13 +8736,14 @@ function ArrangementTable({ rows, onChange, colPct, onColPctChange, editMode, on
       )),
       armedDeleteId === id && /* @__PURE__ */ h("div", { style: styles.deleteArmedHint }, "Tap the trash icon again to delete, or tap elsewhere to cancel")
     );
-  }), editMode && /* @__PURE__ */ h("button", { onClick: addRow, style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "plus", size: 13 }), " Add row"));
+  })), editMode && /* @__PURE__ */ h("button", { onClick: addRow, style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "plus", size: 13 }), " Add row"));
 }
-function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange, arrEditMode, onFieldBlur) {
+function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange, arrEditMode, onFieldBlur, inCard) {
   if (def.type === "arrangementTable") {
     return /* @__PURE__ */ h(
       ArrangementTable,
       {
+        inCard,
         rows: song.arrangementRows || [],
         onChange: (rows) => onChange({ arrangementRows: rows }),
         colPct: arrColPct,
@@ -8673,7 +8763,7 @@ function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange,
         value: song[def.id] || "",
         onChange: (e) => onChange({ [def.id]: e.target.value }),
         onBlur: onFieldBlur,
-        style: { ...styles.textarea, ...def.mono ? styles.mono : {} }
+        style: { ...inCard ? styles.cardTextarea : styles.textarea, ...def.mono ? styles.mono : {} }
       }
     );
   }
@@ -8683,7 +8773,7 @@ function renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange,
       value: song[def.id] || "",
       onChange: (e) => onChange({ [def.id]: e.target.value }),
       onBlur: onFieldBlur,
-      style: { ...styles.input, ...def.mono ? styles.mono : {} }
+      style: { ...inCard ? styles.cardInput : styles.input, ...def.mono ? styles.mono : {} }
     }
   );
 }
@@ -8767,7 +8857,7 @@ function TagPickerSheet({ songTags, knownTags, onToggle, onCreateTag, onClose })
         height: 22,
         borderRadius: 6,
         border: active ? "2px solid var(--gold)" : "2px solid var(--line)",
-        background: active ? "rgba(227,168,59,0.15)" : "transparent",
+        background: active ? "rgba(var(--gold-rgb), 0.15)" : "transparent",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -9543,6 +9633,216 @@ function isDuplicateSongTitle(songs, song) {
   if (!key || key === "new song") return false;
   return (songs || []).some((s) => s.id !== song.id && !s.deletedAt && songTitleKey(s.title) === key);
 }
+function secName(def) {
+  return String(def && def.label || "").replace(/\s+—\s+/g, " ");
+}
+function useSectionHold(ids, onHold, onReorder) {
+  const st = useRef(null);
+  const els = useRef({});
+  const listRef = useRef(null);
+  const [dragId, setDragId] = useState(null);
+  const [lineTop, setLineTop] = useState(null);
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const holdRef = useRef(onHold);
+  holdRef.current = onHold;
+  const cbRef = useRef(onReorder);
+  cbRef.current = onReorder;
+  function rowRef(id) {
+    return (el) => {
+      if (el) els.current[id] = el;
+      else delete els.current[id];
+    };
+  }
+  function others() {
+    return idsRef.current.filter((x) => !st.current || x !== st.current.id);
+  }
+  function paint(y) {
+    const s = st.current;
+    if (!s) return;
+    const el = els.current[s.id];
+    const sc0 = el && el.closest("[data-detail-scroll]");
+    if (sc0 && s.sc0 == null) s.sc0 = sc0.scrollTop;
+    if (el) el.style.transform = "translateY(" + (y - s.y0 + (sc0 ? sc0.scrollTop - s.sc0 : 0)) + "px)";
+    const list = others();
+    let to = list.length;
+    for (let i = 0; i < list.length; i++) {
+      const r = els.current[list[i]];
+      if (!r) continue;
+      const b = r.getBoundingClientRect();
+      if (y < b.top + b.height / 2) {
+        to = i;
+        break;
+      }
+    }
+    s.to = to;
+    const box = listRef.current && listRef.current.getBoundingClientRect();
+    if (box) {
+      const at = to < list.length ? els.current[list[to]] : els.current[list[list.length - 1]];
+      if (at) {
+        const b = at.getBoundingClientRect();
+        setLineTop((to < list.length ? b.top - 3 : b.bottom + 1) - box.top);
+      }
+    }
+    const sc = el && el.closest("[data-detail-scroll]");
+    if (sc) {
+      const b = sc.getBoundingClientRect();
+      if (y < b.top + 50) sc.scrollTop -= 10;
+      else if (y > b.bottom - 50) sc.scrollTop += 10;
+    }
+  }
+  function cleanup() {
+    window.removeEventListener("touchmove", onTouchMove);
+    window.removeEventListener("touchend", onTouchEnd);
+    window.removeEventListener("touchcancel", onCancel);
+    window.removeEventListener("pointermove", onPtrMove);
+    window.removeEventListener("pointerup", onPtrUp);
+    window.removeEventListener("pointercancel", onCancel);
+    Object.keys(els.current).forEach((id) => {
+      const el = els.current[id];
+      if (el) el.style.transform = "";
+    });
+    document.body.style.userSelect = "";
+  }
+  function finish(commit) {
+    const s = st.current;
+    st.current = null;
+    if (!s) return;
+    clearTimeout(s.timer);
+    clearInterval(s.tick);
+    cleanup();
+    if (!s.active) return;
+    const swallow = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+    if (!s.drag) return;
+    setDragId(null);
+    setLineTop(null);
+    if (!commit || s.to == null) return;
+    const list = idsRef.current.filter((x) => x !== s.id);
+    const next = [...list.slice(0, s.to), s.id, ...list.slice(s.to)];
+    if (next.join("\n") !== idsRef.current.join("\n")) cbRef.current(next);
+  }
+  function activate() {
+    const s = st.current;
+    if (!s) return;
+    s.active = true;
+    try {
+      if (navigator.vibrate) navigator.vibrate(8);
+    } catch (e) {
+    }
+    holdRef.current(s.id);
+  }
+  function move(x, y, ev) {
+    const s = st.current;
+    if (!s) return;
+    const far = Math.abs(x - s.x0) > 8 || Math.abs(y - s.y0) > 8;
+    if (!s.active) {
+      if (far) finish(false);
+      return;
+    }
+    if (ev && ev.cancelable) ev.preventDefault();
+    if (!s.drag) {
+      if (!far) return;
+      s.drag = true;
+      s.tick = setInterval(() => {
+        if (st.current === s) paint(s.lastY);
+      }, 30);
+      holdRef.current(null);
+      setDragId(s.id);
+      document.body.style.userSelect = "none";
+    }
+    s.lastY = y;
+    paint(y);
+  }
+  function onTouchMove(e) {
+    const t = e.touches && e.touches[0];
+    if (t) move(t.clientX, t.clientY, e);
+  }
+  function onTouchEnd(e) {
+    if (st.current && st.current.active && e.cancelable) e.preventDefault();
+    finish(true);
+  }
+  function onPtrMove(e) {
+    if (st.current && e.pointerId === st.current.pid) move(e.clientX, e.clientY, e);
+  }
+  function onPtrUp(e) {
+    if (st.current && e.pointerId === st.current.pid) finish(true);
+  }
+  function onCancel() {
+    finish(false);
+  }
+  function start(kind, id, x, y, pid) {
+    if (st.current) return;
+    st.current = { id, kind, pid, x0: x, y0: y, active: false, drag: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS) };
+    if (kind === "touch") {
+      window.addEventListener("touchmove", onTouchMove, { passive: false });
+      window.addEventListener("touchend", onTouchEnd, { passive: false });
+      window.addEventListener("touchcancel", onCancel);
+    } else {
+      window.addEventListener("pointermove", onPtrMove);
+      window.addEventListener("pointerup", onPtrUp);
+      window.addEventListener("pointercancel", onCancel);
+    }
+  }
+  function bind(id) {
+    return {
+      onTouchStart: (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        start("touch", id, e.touches[0].clientX, e.touches[0].clientY);
+      },
+      onPointerDown: (e) => {
+        if (e.pointerType === "touch" || e.button !== 0) return;
+        start("ptr", id, e.clientX, e.clientY, e.pointerId);
+      },
+      onContextMenu: (e) => e.preventDefault()
+    };
+  }
+  useEffect(() => () => {
+    if (st.current) {
+      clearTimeout(st.current.timer);
+      clearInterval(st.current.tick);
+      cleanup();
+      st.current = null;
+    }
+  }, []);
+  return { rowRef, bind, dragId, lineTop, listRef };
+}
+function FloatMenu({ anchor, header, items, onClose }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState(null);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    const box = m.offsetParent ? m.offsetParent.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
+    const a = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { top: box.top + 120, bottom: box.top + 150, left: box.left + 16 };
+    const h2 = m.offsetHeight, w = m.offsetWidth;
+    let top = a.bottom - box.top + 10;
+    if (top + h2 > box.height - 10) {
+      top = a.top - box.top - h2 - 10;
+      if (top < 10) top = Math.max(10, Math.min(box.height - h2 - 10, a.top - box.top + 40));
+    }
+    const left = Math.max(10, Math.min(a.left - box.left + 4, box.width - w - 10));
+    setPos({ top, left });
+  }, [anchor, items.length, header]);
+  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), /* @__PURE__ */ h("div", { ref, style: { ...styles.floatMenu, top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? "visible" : "hidden" }, "data-swipe-ignore": "", "data-float-menu": "", role: "menu" }, header && /* @__PURE__ */ h("div", { style: styles.floatMenuHeader }, header), items.map(
+    (it, i) => it.note ? /* @__PURE__ */ h("div", { key: i, style: { ...styles.floatMenuNote, ...i || header ? styles.floatMenuLine : {} } }, it.note) : /* @__PURE__ */ h(
+      "button",
+      {
+        key: i,
+        role: "menuitem",
+        onClick: it.onClick,
+        style: { ...styles.floatMenuItem, ...i || header ? styles.floatMenuLine : {}, ...it.danger ? { color: "var(--needs)" } : {} }
+      },
+      /* @__PURE__ */ h("span", { style: { flex: 1 } }, it.label),
+      it.checked ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : it.icon ? /* @__PURE__ */ h(Icon, { name: it.icon, size: 19, color: it.danger ? "var(--needs)" : "var(--text)" }) : null
+    )
+  )));
+}
+let titleMeasure = null;
 function SongDetail({
   song,
   duplicateTitle,
@@ -9581,6 +9881,7 @@ function SongDetail({
   songSetName,
   onSetAssignment,
   setlistName,
+  setlistDate,
   canUndo,
   canRedo,
   onUndo,
@@ -9617,14 +9918,11 @@ function SongDetail({
   const [showHidden, setShowHidden] = useState(false);
   const [showMetaMenu, setShowMetaMenu] = useState(false);
   const [showDotPicker, setShowDotPicker] = useState(false);
-  const [openMenuFor, setOpenMenuFor] = useState(null);
   const [showUndoHistory, setShowUndoHistory] = useState(false);
   useCloseMenuOnOutsideClick(showMetaMenu, () => setShowMetaMenu(false));
-  useCloseMenuOnOutsideClick(openMenuFor !== null, () => setOpenMenuFor(null));
   const [renamingSectionId, setRenamingSectionId] = useState(null);
   const [confirmDeleteSectionId, setConfirmDeleteSectionId] = useState(null);
   const [arrEditMode, setArrEditMode] = useState(false);
-  const [sectionEditMode, setSectionEditMode] = useState(false);
   const [showAddSection, setShowAddSection] = useState(false);
   const { swipeX, swiping, handleSwipeStart, handleWheel } = useSwipeToClose(onClose);
   const detailWrapRef = useRef(null);
@@ -9639,7 +9937,6 @@ function SongDetail({
   });
   const skippedInitialCollapseReset = useRef(false);
   useEffect(() => {
-    setOpenMenuFor(null);
     setRenamingSectionId(null);
     setConfirmDeleteSectionId(null);
     setShowMetaMenu(false);
@@ -9662,123 +9959,204 @@ function SongDetail({
     }
     return ids;
   }, [activeView.visibleSections]);
-  const hiddenSections = allSectionIds.filter((id) => !visibleIds.includes(id) && sectionDefsById[id] && !RETIRED_SECTION_IDS.has(id));
+  const hiddenSections = allSectionIds.filter((id) => !visibleIds.includes(id) && sectionDefsById[id] && !RETIRED_SECTION_IDS.has(id) && id !== "basicChords");
   const [localOrder, setLocalOrder] = useState(visibleIds);
-  const draggingIdRef = useRef(null);
-  const rowRefs = useRef({});
-  const [activeDragId, setActiveDragId] = useState(null);
-  const emptyIds = useMemo(() => {
-    const set = /* @__PURE__ */ new Set();
-    localOrder.forEach((id) => {
-      const def = sectionDefsById[id];
-      if (def && !sectionHasData(def, song)) set.add(id);
-    });
-    return set;
-  }, [localOrder, sectionDefsById, song]);
-  const displayOrder = useMemo(() => {
-    if (activeDragId) return localOrder;
-    const withData = localOrder.filter((id) => !emptyIds.has(id));
-    const withoutData = localOrder.filter((id) => emptyIds.has(id));
-    return [...withData, ...withoutData];
-  }, [localOrder, emptyIds, activeDragId]);
-  const hasFilledSections = displayOrder.some((id) => !emptyIds.has(id));
-  const firstEmptyIdx = displayOrder.findIndex((id) => emptyIds.has(id));
+  const [menu, setMenu] = useState(null);
+  const showRowRef = useRef(null);
+  const tabBarRef = useRef(null);
+  const [tabBarH, setTabBarH] = useState(36);
+  useLayoutEffect(() => {
+    if (tabBarRef.current) setTabBarH(tabBarRef.current.offsetHeight);
+  }, []);
+  const tabOrder = localOrder.filter((id) => sectionDefsById[id] && id !== "basicChords" && sectionTab(id) === (activeTab === "attachments" ? "attachments" : "overview"));
+  const hold = useSectionHold(
+    tabOrder,
+    (id) => {
+      setConfirmDeleteSectionId(null);
+      setMenu(id ? { id } : null);
+    },
+    (nextTab) => {
+      const inTab = new Set(nextTab);
+      let k = 0;
+      const merged = localOrder.map((id) => inTab.has(id) ? nextTab[k++] : id);
+      setLocalOrder(merged);
+      onReorderView(merged);
+    }
+  );
   useEffect(() => {
-    if (!draggingIdRef.current) setLocalOrder(visibleIds);
+    if (!hold.dragId) setLocalOrder(visibleIds);
   }, [visibleIds.join("|")]);
-  const setRowRef = (id) => (el) => {
-    if (el) rowRefs.current[id] = el;
-    else delete rowRefs.current[id];
-  };
-  function handleMove(e) {
-    const id = draggingIdRef.current;
-    if (!id) return;
-    setLocalOrder((prev) => computeNewOrder(id, e.clientY, prev, rowRefs));
-  }
-  function handleUp() {
-    if (!draggingIdRef.current) return;
-    draggingIdRef.current = null;
-    setActiveDragId(null);
-    document.body.style.userSelect = "";
-    window.removeEventListener("pointermove", handleMove);
-    window.removeEventListener("pointerup", handleUp);
-    setLocalOrder((cur) => {
-      onReorderView(cur);
-      return cur;
-    });
-  }
-  function startDrag(id) {
-    return (e) => {
-      e.preventDefault();
-      draggingIdRef.current = id;
-      setActiveDragId(id);
-      document.body.style.userSelect = "none";
-      window.addEventListener("pointermove", handleMove);
-      window.addEventListener("pointerup", handleUp);
-    };
-  }
+  useEffect(() => {
+    setMenu(null);
+  }, [song.id]);
   const idx = navIds.indexOf(song.id);
   const prevId = idx > 0 ? navIds[idx - 1] : null;
   const nextId = idx >= 0 && idx < navIds.length - 1 ? navIds[idx + 1] : null;
-  function renderMenu(id, def) {
-    if (openMenuFor !== id) return null;
-    if (confirmDeleteSectionId === id) {
-      return /* @__PURE__ */ h("div", { style: styles.sectionMenu }, /* @__PURE__ */ h("div", { style: styles.sectionMenuConfirmText }, 'Delete "', def.label, '"? This removes it from every song.'), /* @__PURE__ */ h(
-        "button",
-        {
-          onClick: () => {
-            onDeleteSection(id);
-            setConfirmDeleteSectionId(null);
-            setOpenMenuFor(null);
-          },
-          style: { ...styles.sectionMenuItem, color: "var(--needs)", fontWeight: 600 }
+  const setlistDateShort = (() => {
+    const p = showDateParts(setlistDate);
+    return p ? p.mo + "/" + p.d : "";
+  })();
+  const titleRef = useRef(null);
+  const [titleFs, setTitleFs] = useState(30);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = titleRef.current;
+      if (!el || !el.clientWidth) return;
+      const ctx = titleMeasure = titleMeasure || document.createElement("canvas").getContext("2d");
+      if (!ctx) return;
+      const fam = window.getComputedStyle(el).fontFamily;
+      const avail = el.clientWidth - 8 - 4;
+      let fs = 30;
+      for (; fs > 20; fs -= 0.5) {
+        ctx.font = "700 " + fs + "px " + fam;
+        if (ctx.measureText(el.value || "").width <= avail) break;
+      }
+      setTitleFs(fs);
+    };
+    fit();
+    const fonts = document.fonts;
+    if (fonts && fonts.ready) fonts.ready.then(fit);
+    if (fonts && fonts.load && titleRef.current) fonts.load("700 30px " + window.getComputedStyle(titleRef.current).fontFamily).then(fit, () => {
+    });
+    if (fonts && fonts.addEventListener) fonts.addEventListener("loadingdone", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      if (fonts && fonts.removeEventListener) fonts.removeEventListener("loadingdone", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, [song.title]);
+  function isLine(def) {
+    return def && def.layout === "inline";
+  }
+  function cardOpen(id) {
+    const def = sectionDefsById[id];
+    if (!def || isLine(def)) return false;
+    if (hold.dragId === id) return false;
+    if (def.type === "linksList") return linksEditModeFor === id || collapsed[id] === false || collapsed[id] == null && (song[def.id] || []).length > 0;
+    if (def.type === "metronome") return collapsed[id] === false;
+    return !collapsed[id];
+  }
+  function toggle(id) {
+    const open = cardOpen(id);
+    setCollapsed((p) => ({ ...p, [id]: open }));
+  }
+  function renameInput(id, def) {
+    return /* @__PURE__ */ h(
+      "input",
+      {
+        autoFocus: true,
+        value: def.label,
+        onChange: (e) => onRenameSection(id, e.target.value),
+        onBlur: () => setRenamingSectionId(null),
+        onKeyDown: (e) => {
+          if (e.key === "Enter") setRenamingSectionId(null);
         },
-        "Yes, delete"
-      ), /* @__PURE__ */ h("button", { onClick: () => setConfirmDeleteSectionId(null), style: styles.sectionMenuItem }, "Cancel"));
+        style: styles.sectionRenameInput
+      }
+    );
+  }
+  function secLabel(id, def, open, preview) {
+    if (renamingSectionId === id) return /* @__PURE__ */ h("div", { style: styles.secLabelRow }, renameInput(id, def));
+    return /* @__PURE__ */ h("div", { role: "button", onClick: () => toggle(id), style: styles.secLabelRow, "data-swipe-ignore": "", "data-sec-label": id, ...hold.bind(id) }, /* @__PURE__ */ h(Icon, { name: open ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: styles.secLabelText }, secName(def)), preview ? /* @__PURE__ */ h("span", { style: styles.secPreview }, preview) : null);
+  }
+  function renderOverviewSection(id, def) {
+    if (isLine(def)) {
+      return /* @__PURE__ */ h("div", { style: styles.secLineRow }, renamingSectionId === id ? renameInput(id, def) : /* @__PURE__ */ h("span", { style: styles.secLineName, "data-swipe-ignore": "", "data-sec-label": id, ...hold.bind(id) }, secName(def)), /* @__PURE__ */ h("input", { value: song[def.id] || "", onChange: (e) => onChange({ [def.id]: e.target.value }), onBlur: onFieldBlur, style: styles.secLineInput }));
     }
-    return /* @__PURE__ */ h("div", { style: styles.sectionMenu }, def.type === "arrangementTable" && /* @__PURE__ */ h(
-      "button",
+    const open = cardOpen(id);
+    const preview = !open && sectionHasData(def, song) && def.type !== "todoList" ? getContentPreview(def, song) : "";
+    if (def.type === "metronome") {
+      const bpmVal = song.tempo == null ? "" : String(song.tempo);
+      const timeSigVal = song.timeSig == null ? "" : String(song.timeSig).trim();
+      return /* @__PURE__ */ h(React.Fragment, null, secLabel(id, def, open, !open && bpmVal ? bpmVal + " BPM" : ""), open && /* @__PURE__ */ h("div", { style: styles.groupCard }, /* @__PURE__ */ h("div", { style: styles.metroCardFields }, /* @__PURE__ */ h("span", { style: styles.metroField }, /* @__PURE__ */ h(
+        "input",
+        {
+          value: bpmVal,
+          type: "text",
+          inputMode: "numeric",
+          pattern: "[0-9]*",
+          onChange: (e) => onChange({ tempo: e.target.value.replace(/[^\d]/g, "").slice(0, 3) }),
+          onBlur: (e) => {
+            const n = parseInt(e.target.value, 10);
+            if (!isNaN(n)) onChange({ tempo: String(Math.max(20, Math.min(300, n))) });
+            onFieldBlur();
+          },
+          style: styles.metroInput
+        }
+      ), /* @__PURE__ */ h("span", { style: styles.metroUnit }, "BPM")), /* @__PURE__ */ h("span", { style: styles.metroField }, /* @__PURE__ */ h("span", { style: { ...styles.metroFieldLabel, ...!timeSigVal ? styles.metroFieldLabelEmpty : {} } }, "Time Sig"), /* @__PURE__ */ h("input", { value: timeSigVal, type: "text", onChange: (e) => onChange({ timeSig: e.target.value }), onBlur: onFieldBlur, spellCheck: false, autoCorrect: "off", style: { ...styles.metroInput, ...styles.metroInputSig } }))), /* @__PURE__ */ h("div", { style: styles.metroCardBody }, /* @__PURE__ */ h(Metronome, { bpm: bpmVal, onSetBpm: (n) => onChange({ tempo: String(n) }) }))));
+    }
+    if (def.type === "linksList") return renderAttachSection(id, def);
+    return /* @__PURE__ */ h(React.Fragment, null, secLabel(id, def, open, preview), open && /* @__PURE__ */ h("div", { style: def.type === "arrangementTable" ? { ...styles.groupCard, padding: "7px 6px 6px" } : styles.groupCard }, renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange, arrEditMode, onFieldBlur, true)));
+  }
+  function renderAttachSection(id, def) {
+    const linksArr = song[def.id] || [];
+    const editing = linksEditModeFor === id;
+    const isRecording = def.id === "recording";
+    const open = cardOpen(id);
+    const actions = [];
+    if (isRecording) {
+      actions.push({ key: "add", icon: "plus", label: "Add audio", onClick: () => setShowAddAudio(true) });
+      if (CAN_RECORD) actions.push({ key: "rec", icon: "mic", label: "Record", onClick: () => setShowRecord(true) });
+    } else if (!editing) {
+      actions.push({ key: "add", icon: "plus", label: "Add link", onClick: () => {
+        setLinksEditModeFor(id);
+        setCollapsed((p) => ({ ...p, [id]: false }));
+      } });
+    }
+    if (editing) actions.push({ key: "done", icon: "check", label: "Done", onClick: () => setLinksEditModeFor(null) });
+    return /* @__PURE__ */ h(React.Fragment, null, secLabel(id, def, open, ""), open && /* @__PURE__ */ h("div", { style: styles.groupCard, "data-attach-card": def.id }, editing ? /* @__PURE__ */ h("div", { style: { padding: "6px 10px 4px" } }, /* @__PURE__ */ h(
+      LinksListEditor,
       {
-        onClick: () => {
-          setArrEditMode((v) => !v);
-          setOpenMenuFor(null);
-        },
-        style: styles.sectionMenuItem
-      },
-      arrEditMode ? "Done editing rows" : "Edit rows (reorder/add/delete)"
-    ), def.type === "linksList" && /* @__PURE__ */ h(
-      "button",
-      {
-        onClick: () => {
-          const nowEditing = linksEditModeFor !== id;
-          setLinksEditModeFor(nowEditing ? id : null);
-          if (nowEditing) setCollapsed((p) => ({ ...p, [id]: false }));
-          setOpenMenuFor(null);
-        },
-        style: styles.sectionMenuItem
-      },
-      linksEditModeFor === id ? def.id === "recording" ? "Done editing recordings" : "Done editing links" : def.id === "recording" ? "Edit recordings" : "Edit links"
-    ), /* @__PURE__ */ h(
-      "button",
-      {
-        onClick: () => {
-          onHideSection(id);
-          setOpenMenuFor(null);
-        },
-        style: styles.sectionMenuItem
-      },
-      "Hide from my view"
-    ), /* @__PURE__ */ h(
-      "button",
-      {
-        onClick: () => {
-          setRenamingSectionId(id);
-          setOpenMenuFor(null);
-        },
-        style: styles.sectionMenuItem
-      },
-      "Rename"
-    ), id.startsWith("custom_") && /* @__PURE__ */ h("button", { onClick: () => setConfirmDeleteSectionId(id), style: { ...styles.sectionMenuItem, color: "var(--needs)" } }, "Delete"));
+        value: linksArr,
+        onChange: (next) => onChange({ [def.id]: next }),
+        onFieldBlur,
+        songId: isRecording ? song.id : void 0,
+        songTitle: isRecording ? song.title : void 0,
+        hideAddLink: isRecording,
+        hideInternalButtons: true
+      }
+    )) : linksArr.map((l, i) => /* @__PURE__ */ h("a", { key: l.id, href: l.url, target: "_blank", rel: "noopener noreferrer", style: { ...styles.attachItem, ...i ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("div", { style: styles.attachItemIcon }, /* @__PURE__ */ h(Icon, { name: isRecording ? "mic" : "externalLink", size: 14, color: "var(--gold)" })), /* @__PURE__ */ h("div", { style: styles.attachItemText }, /* @__PURE__ */ h("div", { style: styles.attachItemName }, l.name || l.url)), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 14, color: "var(--dim)" }))), actions.map((a, i) => /* @__PURE__ */ h("button", { key: a.key, onClick: a.onClick, style: { ...styles.attachAddRow, ...i || linksArr.length || editing ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("span", { style: styles.attachAddIcon }, /* @__PURE__ */ h(Icon, { name: a.icon, size: 16, color: "var(--gold)" })), a.label))));
+  }
+  function sectionMenuItems(id, def) {
+    const close = () => setMenu(null);
+    if (confirmDeleteSectionId === id) {
+      return [
+        { note: `Delete \u201C${secName(def)}\u201D? This removes it from every song.` },
+        { label: "Yes, delete", icon: "trash", danger: true, onClick: () => {
+          onDeleteSection(id);
+          setConfirmDeleteSectionId(null);
+          close();
+        } },
+        { label: "Cancel", onClick: () => setConfirmDeleteSectionId(null) }
+      ];
+    }
+    const items = [];
+    if (def.type === "arrangementTable") {
+      items.push({ label: arrEditMode ? "Done editing rows" : "Edit rows", icon: "list", onClick: () => {
+        setArrEditMode((v) => !v);
+        setCollapsed((p) => ({ ...p, [id]: false }));
+        close();
+      } });
+    }
+    if (def.type === "linksList") {
+      const on = linksEditModeFor === id;
+      const what = def.id === "recording" ? "recordings" : "links";
+      items.push({ label: on ? "Done editing " + what : "Edit " + what, icon: "pencil", onClick: () => {
+        setLinksEditModeFor(on ? null : id);
+        if (!on) setCollapsed((p) => ({ ...p, [id]: false }));
+        close();
+      } });
+    }
+    items.push({ label: "Rename", icon: "pencil", onClick: () => {
+      setRenamingSectionId(id);
+      close();
+    } });
+    items.push({ label: "Hide from my view", icon: "eyeOff", onClick: () => {
+      onHideSection(id);
+      close();
+    } });
+    if (id.startsWith("custom_")) items.push({ label: "Delete", icon: "trash", danger: true, onClick: () => setConfirmDeleteSectionId(id) });
+    return items;
   }
   return /* @__PURE__ */ h(
     "div",
@@ -9800,7 +10178,7 @@ function SongDetail({
       },
       onWheel: handleWheel
     },
-    /* @__PURE__ */ h("div", { style: styles.detailTopBar }, /* @__PURE__ */ h("div", { style: styles.backStack }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ h("span", null, "Setlist")), /* @__PURE__ */ h(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ h("div", { style: { position: "relative", flexShrink: 0, marginTop: 9 } }, /* @__PURE__ */ h("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ h("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song, viewProfiles && viewProfiles.activeViewId) } })), showDotPicker && /* @__PURE__ */ h("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ h(
+    /* @__PURE__ */ h("div", { style: styles.detailTopBar }, /* @__PURE__ */ h("div", { style: styles.backStack }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ h("span", null, "Setlist")), /* @__PURE__ */ h(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ h("div", { style: { position: "relative", flexShrink: 0 } }, /* @__PURE__ */ h("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ h("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song, viewProfiles && viewProfiles.activeViewId) } })), showDotPicker && /* @__PURE__ */ h("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ h(
       "button",
       {
         key: c.id,
@@ -9811,7 +10189,7 @@ function SongDetail({
         style: { ...styles.dotSwatch, background: c.value || "transparent", border: c.value ? "1px solid rgba(0,0,0,0.2)" : "1px dashed var(--dim)" },
         title: c.label
       }
-    )))), /* @__PURE__ */ h("div", { style: styles.titleWrap }, /* @__PURE__ */ h(AutoGrowTextarea, { value: song.title, onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: { ...styles.titleInputTop, flex: "none", width: "100%" } }), duplicateTitle && /* @__PURE__ */ h("div", { style: styles.dupTitleWarn, "data-dup-warning": "" }, "Another song is already called \u201C", (song.title || "").trim(), "\u201D")), /* @__PURE__ */ h("div", { style: styles.topRightIcons }, /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ h("div", { style: confirmDelete ? { ...styles.metaMenu, width: 260 } : styles.metaMenu }, confirmDelete ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.deleteConfirmTitle }, "Delete song from app. Are you sure?"), /* @__PURE__ */ h("div", { style: styles.deleteConfirmText }, "Takes it out of every setlist. Anyone can bring it back from Recently deleted for 30 days."), songSetName && setlistName && /* @__PURE__ */ h(
+    )))), /* @__PURE__ */ h("div", { style: styles.titleWrap }, /* @__PURE__ */ h("input", { ref: titleRef, value: song.title || "", onChange: (e) => onChange({ title: e.target.value }), onBlur: onFieldBlur, style: { ...styles.titleInputTop, fontSize: titleFs }, "aria-label": "Song title" }), duplicateTitle && /* @__PURE__ */ h("div", { style: styles.dupTitleWarn, "data-dup-warning": "" }, "Another song is already called \u201C", (song.title || "").trim(), "\u201D")), /* @__PURE__ */ h("div", { style: styles.topRightIcons }, /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setShowMetaMenu((v) => !v), style: styles.metaEllipsisBtn, "aria-label": "View and set options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 17, color: "var(--dim)" })), showMetaMenu && /* @__PURE__ */ h("div", { style: confirmDelete ? { ...styles.metaMenu, width: 260 } : styles.metaMenu }, confirmDelete ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.deleteConfirmTitle }, "Delete song from app. Are you sure?"), /* @__PURE__ */ h("div", { style: styles.deleteConfirmText }, "Takes it out of every setlist. Anyone can bring it back from Recently deleted for 30 days."), songSetName && setlistName && /* @__PURE__ */ h(
       "button",
       {
         onClick: () => {
@@ -9847,16 +10225,6 @@ function SongDetail({
       },
       /* @__PURE__ */ h(Icon, { name: "refresh", size: 14, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }),
       "Refresh"
-    ), /* @__PURE__ */ h(
-      "button",
-      {
-        onClick: () => {
-          setSectionEditMode((v) => !v);
-          setShowMetaMenu(false);
-        },
-        style: styles.sectionMenuItem
-      },
-      sectionEditMode ? "Done editing order" : "Edit section order"
     ), /* @__PURE__ */ h(
       "button",
       {
@@ -9925,216 +10293,69 @@ function SongDetail({
       "Remove from ",
       setlistName
     ), /* @__PURE__ */ h("div", { style: styles.metaMenuDivider }), /* @__PURE__ */ h("button", { onClick: () => setConfirmDelete(true), style: { ...styles.sectionMenuItem, color: "var(--needs)" } }, "Delete song")))))),
-    /* @__PURE__ */ h("div", { style: styles.songTabBar }, SONG_DETAIL_TABS.map((t) => /* @__PURE__ */ h(
+    /* @__PURE__ */ h("div", { style: styles.detailBody }, /* @__PURE__ */ h("div", { ref: tabBarRef, style: styles.songTabBar, "data-song-tabs": "" }, SONG_DETAIL_TABS.map((t) => /* @__PURE__ */ h(
       "button",
       {
         key: t,
         onClick: () => {
           setActiveTab(t);
+          setMenu(null);
           if (detailScrollElRef.current) detailScrollElRef.current.scrollTop = 0;
         },
         style: { ...styles.songTabBtn, ...activeTab === t ? styles.songTabBtnActive : {} }
       },
       SONG_DETAIL_TAB_LABELS[t]
-    ))),
-    /* @__PURE__ */ h("div", { ref: detailScrollElRef, onScroll: handleDetailScroll, style: { ...styles.detailScroll, ...activeTab === "lyrics" ? styles.detailScrollFlush : {} } }, activeTab === "lyrics" && /* @__PURE__ */ h(SongwriterPane, { songId: song.id, viewName: activeView ? activeView.name : null }), /* @__PURE__ */ h("div", { style: styles.atomicList }, displayOrder.filter((id) => sectionTab(id) === activeTab).map((id, _idx, filteredArr) => {
+    ))), /* @__PURE__ */ h("div", { ref: detailScrollElRef, onScroll: handleDetailScroll, "data-detail-scroll": "", style: { ...styles.detailScroll, padding: activeTab === "lyrics" ? tabBarH + "px 0 0" : tabBarH + "px 16px 24px" } }, activeTab === "lyrics" && /* @__PURE__ */ h(SongwriterPane, { songId: song.id, viewName: activeView ? activeView.name : null }), activeTab === "chords" && sectionDefsById.basicChords && /* @__PURE__ */ h("div", { style: { ...styles.groupCard, marginTop: 8 }, "data-chords-card": "" }, renderSectionContent(sectionDefsById.basicChords, song, onChange, arrColPct, onArrColPctChange, false, onFieldBlur, true)), (activeTab === "overview" || activeTab === "attachments") && /* @__PURE__ */ h("div", { ref: hold.listRef, style: styles.secList, "data-sec-list": "" }, tabOrder.map((id, i) => {
       const def = sectionDefsById[id];
-      if (!def) return null;
-      const hasData = sectionHasData(def, song);
-      const isEmpty = emptyIds.has(id);
-      const tabFirstEmptyIdx = filteredArr.findIndex((fid) => emptyIds.has(fid));
-      const tabHasFilled = filteredArr.some((fid) => !emptyIds.has(fid));
-      const showEmptyDivider = activeTab === "overview" && _idx === tabFirstEmptyIdx && tabHasFilled && tabFirstEmptyIdx > 0;
-      const isLinksList = def.type === "linksList";
-      const isTodoList = def.type === "todoList";
-      const todoArrForInline = isTodoList ? song[def.id] || [] : null;
-      const emptyDividerEl = showEmptyDivider ? /* @__PURE__ */ h("div", { key: "__empty_divider", style: styles.emptyDivider }, /* @__PURE__ */ h("span", { style: styles.emptyDividerText }, "Empty")) : null;
-      if (isTodoList && todoArrForInline.length === 0) {
-        return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.atomicInlineRow, ...openMenuFor === id ? { position: "relative", zIndex: 25 } : {}, ...activeDragId === id ? styles.dragging : {} } }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), style: styles.atomicDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 15, color: "var(--dim)" })), renamingSectionId === id ? /* @__PURE__ */ h(
-          "input",
-          {
-            autoFocus: true,
-            value: def.label,
-            onChange: (e) => onRenameSection(id, e.target.value),
-            onBlur: () => setRenamingSectionId(null),
-            onKeyDown: (e) => {
-              if (e.key === "Enter") setRenamingSectionId(null);
-            },
-            style: styles.sectionRenameInput
-          }
-        ) : /* @__PURE__ */ h("span", { style: { ...styles.atomicLabelInline, ...styles.atomicLabelEmpty } }, def.label), /* @__PURE__ */ h(
-          "button",
-          {
-            onClick: () => {
-              const item = newTodoItem();
-              todoEditRequest = item.id;
-              flushNow(() => {
-                onChange({ [def.id]: [item] });
-                setCollapsed((prev) => ({ ...prev, [id]: false }));
-              });
-              focusTodoInput(item.id);
-            },
-            style: styles.todoInlineAddBtn
-          },
-          /* @__PURE__ */ h(Icon, { name: "plus", size: 13, color: "var(--dim)" }),
-          " Add to-do"
-        ), /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))));
-      }
-      if (isLinksList) {
-        const linksArr = song[def.id] || [];
-        const editingThisLinks = linksEditModeFor === id;
-        const isRecording = def.id === "recording";
-        if (activeTab === "attachments") {
-          return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.attachSection, ...activeDragId === id ? styles.draggingBottom : {} } }, /* @__PURE__ */ h("div", { style: styles.attachSectionHeader }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), style: { ...styles.atomicDragHandle, marginTop: 0 }, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 15, color: "var(--dim)" })), /* @__PURE__ */ h("span", { style: { ...styles.atomicLabel, flex: 1 } }, def.label), /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))), editingThisLinks && /* @__PURE__ */ h("div", { style: { padding: "0 4px 8px" } }, /* @__PURE__ */ h(
-            LinksListEditor,
-            {
-              value: linksArr,
-              onChange: (next) => onChange({ [def.id]: next }),
-              onFieldBlur,
-              songId: isRecording ? song.id : void 0,
-              songTitle: isRecording ? song.title : void 0,
-              hideAddLink: isRecording,
-              hideInternalButtons: true
-            }
-          )), !editingThisLinks && linksArr.length > 0 && /* @__PURE__ */ h("div", { style: styles.attachList }, linksArr.map((l) => /* @__PURE__ */ h("a", { key: l.id, href: l.url, target: "_blank", rel: "noopener noreferrer", style: styles.attachItem }, /* @__PURE__ */ h("div", { style: styles.attachItemIcon }, /* @__PURE__ */ h(Icon, { name: isRecording ? "mic" : "externalLink", size: 14, color: "var(--gold)" })), /* @__PURE__ */ h("div", { style: styles.attachItemText }, /* @__PURE__ */ h("div", { style: styles.attachItemName }, l.name || l.url)), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 14, color: "var(--dim)" })))), /* @__PURE__ */ h("div", { style: styles.attachActionBtns }, isRecording && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { onClick: () => setShowAddAudio(true), style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "plus", size: 13, color: "var(--dim)" }), " Add audio"), CAN_RECORD && /* @__PURE__ */ h("button", { onClick: () => setShowRecord(true), style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "mic", size: 13, color: "var(--dim)" }), " Record"), /* @__PURE__ */ h("button", { onClick: () => setLinksEditModeFor(editingThisLinks ? null : id), style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "pencil", size: 13, color: "var(--dim)" }), " ", editingThisLinks ? "Done editing recordings" : "Edit recordings")), !isRecording && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { onClick: () => {
-            setLinksEditModeFor(id);
-          }, style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "plus", size: 13, color: "var(--dim)" }), " Add link"), /* @__PURE__ */ h("button", { onClick: () => setLinksEditModeFor(editingThisLinks ? null : id), style: styles.arrAddBtn }, /* @__PURE__ */ h(Icon, { name: "pencil", size: 13, color: "var(--dim)" }), " ", editingThisLinks ? "Done editing links" : "Edit links")))));
-        }
-        return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.atomicInlineRow, alignItems: "flex-start", ...openMenuFor === id ? { position: "relative", zIndex: 25 } : {}, ...activeDragId === id ? styles.dragging : {} } }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), style: { ...styles.atomicDragHandle, marginTop: 4 }, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 15, color: "var(--dim)" })), renamingSectionId === id ? /* @__PURE__ */ h(
-          "input",
-          {
-            autoFocus: true,
-            value: def.label,
-            onChange: (e) => onRenameSection(id, e.target.value),
-            onBlur: () => setRenamingSectionId(null),
-            onKeyDown: (e) => {
-              if (e.key === "Enter") setRenamingSectionId(null);
-            },
-            style: styles.sectionRenameInput
-          }
-        ) : /* @__PURE__ */ h(
-          "span",
-          {
-            style: { ...styles.atomicLabelInline, ...!hasData ? styles.atomicLabelEmpty : {}, paddingTop: 4, ...!hasData && !editingThisLinks ? { cursor: "pointer" } : {} },
-            onClick: !hasData && !editingThisLinks ? () => {
-              setLinksEditModeFor(id);
-              setCollapsed((p) => ({ ...p, [id]: false }));
-            } : void 0
-          },
-          def.label
-        ), editingThisLinks ? /* @__PURE__ */ h("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h(
-          LinksListEditor,
-          {
-            value: linksArr,
-            onChange: (next) => onChange({ [def.id]: next }),
-            onFieldBlur,
-            songId: def.id === "recording" ? song.id : void 0,
-            songTitle: def.id === "recording" ? song.title : void 0,
-            hideAddLink: def.id === "recording"
-          }
-        )) : /* @__PURE__ */ h(
-          "div",
-          {
-            style: { ...styles.linkChipZone, ...linksArr.length === 0 ? { cursor: "pointer", minHeight: 28 } : {} },
-            onClick: linksArr.length === 0 ? () => {
-              setLinksEditModeFor(id);
-              setCollapsed((p) => ({ ...p, [id]: false }));
-            } : void 0
-          },
-          linksArr.length > 0 && linksArr.map((l) => /* @__PURE__ */ h(LinkChip, { key: l.id, link: l }))
-        ), /* @__PURE__ */ h("div", { style: { position: "relative", marginTop: 2 }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))));
-      }
-      if (def.type === "metronome") {
-        const bpmVal = song.tempo == null ? "" : String(song.tempo);
-        const timeSigVal = song.timeSig == null ? "" : String(song.timeSig).trim();
-        const isCollapsed2 = collapsed[id] !== false;
-        const isRenaming = renamingSectionId === id;
-        return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.atomicSection, ...openMenuFor === id ? { position: "relative", zIndex: 25 } : {}, ...activeDragId === id ? styles.dragging : {} } }, /* @__PURE__ */ h("div", { "data-metro-header": "true", role: "button", onClick: () => setCollapsed((p) => ({ ...p, [id]: p[id] === false })), style: { ...styles.atomicHeaderRow, ...styles.metroHeaderRow } }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), onClick: (e) => e.stopPropagation(), style: styles.atomicDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 17, color: "var(--dim)" })), isRenaming ? /* @__PURE__ */ h("div", { style: { flex: 1, display: "flex", alignItems: "center", gap: 7 }, onClick: (e) => e.stopPropagation() }, isCollapsed2 ? /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" }) : /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 16, color: "var(--dim)" }), /* @__PURE__ */ h("input", { autoFocus: true, value: def.label, onChange: (e) => onRenameSection(id, e.target.value), onBlur: () => setRenamingSectionId(null), onKeyDown: (e) => {
-          if (e.key === "Enter") setRenamingSectionId(null);
-        }, style: styles.sectionRenameInput })) : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: styles.metroToggle }, isCollapsed2 ? /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" }) : /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 16, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { ...styles.metroFieldLabel, ...!hasData ? styles.metroFieldLabelEmpty : {} } }, def.label)), /* @__PURE__ */ h("div", { style: styles.metroFieldWrap, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("span", { style: styles.metroField }, /* @__PURE__ */ h(
-          "input",
-          {
-            value: bpmVal,
-            type: "text",
-            inputMode: "numeric",
-            pattern: "[0-9]*",
-            onChange: (e) => onChange({ tempo: e.target.value.replace(/[^\d]/g, "").slice(0, 3) }),
-            onBlur: (e) => {
-              const n = parseInt(e.target.value, 10);
-              if (!isNaN(n)) onChange({ tempo: String(Math.max(20, Math.min(300, n))) });
-              onFieldBlur();
-            },
-            style: styles.metroInput
-          }
-        ), /* @__PURE__ */ h("span", { style: styles.metroUnit }, "BPM")), /* @__PURE__ */ h("span", { style: styles.metroField }, /* @__PURE__ */ h("span", { style: { ...styles.metroFieldLabel, ...!timeSigVal ? styles.metroFieldLabelEmpty : {} } }, "Time Sig"), /* @__PURE__ */ h(
-          "input",
-          {
-            value: timeSigVal,
-            type: "text",
-            onChange: (e) => onChange({ timeSig: e.target.value }),
-            onBlur: onFieldBlur,
-            spellCheck: false,
-            autoCorrect: "off",
-            style: { ...styles.metroInput, ...styles.metroInputSig }
-          }
-        ))), /* @__PURE__ */ h("span", { style: { flex: 1 } })), /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))), !isCollapsed2 && /* @__PURE__ */ h("div", { style: { ...styles.atomicContent, paddingLeft: sectionEditMode ? 25 : 4 } }, /* @__PURE__ */ h(Metronome, { bpm: bpmVal, onSetBpm: (n) => onChange({ tempo: String(n) }) }))));
-      }
-      if (def.layout === "inline") {
-        const value = song[def.id] || "";
-        const align = value.length > 16 ? "left" : "center";
-        return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.atomicInlineRow, ...openMenuFor === id ? { position: "relative", zIndex: 25 } : {}, ...activeDragId === id ? styles.dragging : {} } }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), style: styles.atomicDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 15, color: "var(--dim)" })), renamingSectionId === id ? /* @__PURE__ */ h(
-          "input",
-          {
-            autoFocus: true,
-            value: def.label,
-            onChange: (e) => onRenameSection(id, e.target.value),
-            onBlur: () => setRenamingSectionId(null),
-            onKeyDown: (e) => {
-              if (e.key === "Enter") setRenamingSectionId(null);
-            },
-            style: styles.sectionRenameInput
-          }
-        ) : /* @__PURE__ */ h("span", { style: { ...styles.atomicLabelInline, ...!hasData ? styles.atomicLabelEmpty : {} } }, def.label), /* @__PURE__ */ h(
-          "input",
-          {
-            value,
-            onChange: (e) => onChange({ [def.id]: e.target.value }),
-            onBlur: onFieldBlur,
-            style: { ...styles.inlineInput, textAlign: align, ...def.mono ? styles.mono : {} }
-          }
-        ), /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))));
-      }
-      const isCollapsed = collapsed[id];
-      const previewText = isCollapsed && hasData ? getContentPreview(def, song) : "";
-      return /* @__PURE__ */ h(React.Fragment, { key: id }, emptyDividerEl, /* @__PURE__ */ h("div", { ref: setRowRef(id), style: { ...styles.atomicSection, ...openMenuFor === id ? { position: "relative", zIndex: 25 } : {}, ...activeDragId === id ? styles.dragging : {} } }, /* @__PURE__ */ h("div", { style: styles.atomicHeaderRow }, sectionEditMode && /* @__PURE__ */ h("span", { onPointerDown: startDrag(id), style: styles.atomicDragHandle, "data-swipe-ignore": "true" }, /* @__PURE__ */ h(Icon, { name: "grip", size: 17, color: "var(--dim)" })), renamingSectionId === id ? /* @__PURE__ */ h("div", { style: { flex: 1, display: "flex", alignItems: "center", gap: 7 } }, isCollapsed ? /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" }) : /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 16, color: "var(--dim)" }), /* @__PURE__ */ h(
-        "input",
+      const el = activeTab === "attachments" ? renderAttachSection(id, def) : renderOverviewSection(id, def);
+      const next = tabOrder[i + 1];
+      const gap = !cardOpen(id) && next && cardOpen(next) && !isLine(def) ? 4 : 0;
+      const lifted = menu && menu.id === id;
+      const dragging = hold.dragId === id;
+      return /* @__PURE__ */ h(
+        "div",
         {
-          autoFocus: true,
-          value: def.label,
-          onChange: (e) => onRenameSection(id, e.target.value),
-          onBlur: () => setRenamingSectionId(null),
-          onKeyDown: (e) => {
-            if (e.key === "Enter") setRenamingSectionId(null);
-          },
-          style: styles.sectionRenameInput
+          key: id,
+          ref: hold.rowRef(id),
+          "data-sec": id,
+          style: {
+            ...cardOpen(id) && !dragging ? styles.secOpen : gap ? { marginBottom: gap } : {},
+            ...lifted ? styles.secLifted : {},
+            ...dragging ? styles.secDragging : {}
+          }
+        },
+        el
+      );
+    }), hold.lineTop != null && /* @__PURE__ */ h("div", { style: { ...styles.secDropLine, top: hold.lineTop } })), activeTab === "overview" && setNames && setNames.length > 0 && /* @__PURE__ */ h("div", { ref: showRowRef, style: { ...styles.secLineRow, ...menu && menu.show ? styles.secLifted : {} }, "data-show-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Show"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ show: true }), style: styles.secShowBtn, "aria-label": "Which set" }, /* @__PURE__ */ h("span", null, songSetName || "Not in show"), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" }))), activeTab === "overview" && /* @__PURE__ */ h("div", { style: { ...styles.secLineRow, height: "auto", minHeight: 30, flexWrap: "wrap", rowGap: 4, paddingTop: (song.tags || []).length ? 3 : 0, paddingBottom: (song.tags || []).length ? 3 : 0 }, "data-tags-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Tags"), (song.tags || []).map((tag) => /* @__PURE__ */ h("span", { key: tag, style: styles.tagChip }, tag)), /* @__PURE__ */ h("button", { onClick: () => setShowTagPicker(true), style: styles.tagAddBtn, "aria-label": "Add tag" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" }))), hiddenSections.length > 0 && activeTab === "overview" && /* @__PURE__ */ h("div", { style: showHidden ? styles.secOpen : null, "data-hidden-sections": "" }, /* @__PURE__ */ h("div", { role: "button", onClick: () => setShowHidden((v) => !v), style: styles.secLabelRow }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: styles.secLabelText }, "Hidden (", hiddenSections.length, ")")), showHidden && /* @__PURE__ */ h("div", { style: styles.groupCard }, hiddenSections.map((id, i) => /* @__PURE__ */ h("div", { key: id, style: { ...styles.hiddenRow, ...i ? styles.hiddenRowLine : {} } }, /* @__PURE__ */ h("span", { style: styles.hiddenRowName }, secName(sectionDefsById[id])), /* @__PURE__ */ h("button", { onClick: () => onShowSection(id), style: styles.hiddenShowBtn }, "Show"))))))),
+    menu && menu.id && sectionDefsById[menu.id] && /* @__PURE__ */ h(
+      FloatMenu,
+      {
+        anchor: document.querySelector('[data-sec="' + menu.id + '"]'),
+        items: sectionMenuItems(menu.id, sectionDefsById[menu.id]),
+        onClose: () => {
+          setMenu(null);
+          setConfirmDeleteSectionId(null);
         }
-      )) : /* @__PURE__ */ h("button", { onClick: () => setCollapsed((p) => ({ ...p, [id]: !p[id] })), style: styles.atomicToggle }, isCollapsed ? /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" }) : /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 16, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { ...styles.atomicLabel, ...!hasData ? styles.atomicLabelEmpty : {} } }, def.label), previewText && /* @__PURE__ */ h("span", { style: styles.sectionPreview }, previewText)), /* @__PURE__ */ h("div", { style: { position: "relative" }, "data-menu-root": true }, /* @__PURE__ */ h("button", { onClick: () => setOpenMenuFor((cur) => cur === id ? null : id), style: styles.atomicMenuBtn, "aria-label": "Section options" }, /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 15, color: "var(--dim)" })), renderMenu(id, def))), !isCollapsed && /* @__PURE__ */ h("div", { style: { ...styles.atomicContent, paddingLeft: sectionEditMode ? 25 : 4 } }, renderSectionContent(def, song, onChange, arrColPct, onArrColPctChange, arrEditMode, onFieldBlur))));
-    })), activeTab === "overview" && setNames && setNames.length > 0 && /* @__PURE__ */ h("div", { style: styles.setAssignWrap }, setNames.map((name) => /* @__PURE__ */ h(
-      "button",
+      }
+    ),
+    menu && menu.show && /* @__PURE__ */ h(
+      FloatMenu,
       {
-        key: name,
-        onClick: () => onSetAssignment(name),
-        style: { ...styles.setAssignChip, ...songSetName === name ? styles.setAssignChipActive : {} }
-      },
-      name
-    )), /* @__PURE__ */ h(
-      "button",
-      {
-        onClick: () => onSetAssignment("Not In Show"),
-        style: { ...styles.setAssignChip, ...songSetName === null ? styles.setAssignChipActive : {} }
-      },
-      "Not In Show"
-    )), activeTab === "overview" && /* @__PURE__ */ h("div", { style: styles.tagsSection }, /* @__PURE__ */ h("div", { style: styles.tagsLabel }, "Tags"), /* @__PURE__ */ h("div", { style: styles.tagsRow }, (song.tags || []).map((tag) => /* @__PURE__ */ h("span", { key: tag, style: styles.tagChip }, tag)), /* @__PURE__ */ h("button", { onClick: () => setShowTagPicker(true), style: styles.tagAddBtn, "aria-label": "Add tag" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" })))), hiddenSections.length > 0 && activeTab === "overview" && /* @__PURE__ */ h("div", { style: styles.addSectionWrap }, /* @__PURE__ */ h("button", { onClick: () => setShowHidden((v) => !v), style: styles.addSectionBtn }, showHidden ? "Hide list" : `Show hidden sections (${hiddenSections.length})`), showHidden && /* @__PURE__ */ h("div", { style: styles.hiddenChipRow }, hiddenSections.map((id) => /* @__PURE__ */ h("button", { key: id, onClick: () => onShowSection(id), style: styles.hiddenChip }, "+ ", sectionDefsById[id]?.label))))),
+        anchor: showRowRef.current,
+        header: setlistName ? /* @__PURE__ */ h(React.Fragment, null, "In the setlist: ", /* @__PURE__ */ h("b", { style: { color: "var(--text)" } }, setlistName), setlistDateShort ? " \xB7 " + setlistDateShort : "") : null,
+        items: [
+          ...setNames.map((name) => ({ label: name, checked: songSetName === name, onClick: () => {
+            setMenu(null);
+            if (songSetName !== name) onSetAssignment(name);
+          } })),
+          ...songSetName ? [{ label: "Remove from show", icon: "minusCircle", onClick: () => {
+            setMenu(null);
+            onSetAssignment("Not In Show");
+          } }] : []
+        ],
+        onClose: () => setMenu(null)
+      }
+    ),
     showAddSection && /* @__PURE__ */ h(
       AddSectionModal,
       {
@@ -10226,7 +10447,9 @@ const vars = {
   "--line": "#2c2c30",
   "--text": "#f1ede4",
   "--dim": "#8f8a83",
-  "--gold": "#e3a83b",
+  "--gold": "var(--accent, #e3a83b)",
+  // Settings → Color (2.3.0-beta3): set per phone on <html> by applyAccent
+  "--gold-rgb": "var(--accent-rgb, 227, 168, 59)",
   "--yellow": "#e8c547",
   "--ready": "#4fae7a",
   "--needs": "#d9704a",
@@ -10252,7 +10475,7 @@ const rawStyles = {
   deletedGroupHead: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--gold)", margin: "14px 2px 6px" },
   deletedRow: { display: "flex", alignItems: "center", gap: 12, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 12px 12px 16px" },
   deletedMeta: { fontSize: 12, color: "var(--dim)", marginTop: 3 },
-  deletedRestoreBtn: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "transparent", border: "1.5px solid rgba(227,168,59,0.45)", color: "var(--gold)", borderRadius: 8, padding: "7px 11px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, cursor: "pointer" },
+  deletedRestoreBtn: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, background: "transparent", border: "1.5px solid rgba(var(--gold-rgb), 0.45)", color: "var(--gold)", borderRadius: 8, padding: "7px 11px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, cursor: "pointer" },
   driveMenuBadge: { background: "var(--gold)", color: "var(--bg)", fontSize: 10, fontWeight: 600, borderRadius: 8, padding: "1px 6px", minWidth: 15, textAlign: "center" },
   logoImg: { height: 34, width: "auto", display: "block" },
   saveTag: { fontFamily: "var(--body)", fontSize: 12, color: "var(--dim)", minWidth: 54, textAlign: "right" },
@@ -10283,7 +10506,7 @@ const rawStyles = {
   rowFeatures: { fontSize: 14.5, color: "var(--dim)" },
   rowSectionTag: { fontFamily: "var(--body)", fontSize: 10.5, color: "var(--dim)", border: "1px solid var(--line)", borderRadius: 6, padding: "2px 6px", flexShrink: 0 },
   // ---- 1.7.2-beta2 setlist bar + sheets ----
-  nisAddBtn: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--gold)", background: "none", border: "1px solid rgba(227,168,59,0.45)", borderRadius: 7, padding: "6px 12px", cursor: "pointer", flexShrink: 0, marginRight: 6 },
+  nisAddBtn: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--gold)", background: "none", border: "1px solid rgba(var(--gold-rgb), 0.45)", borderRadius: 7, padding: "6px 12px", cursor: "pointer", flexShrink: 0, marginRight: 6 },
   slBar: { margin: "0 0 10px", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 11, overflow: "hidden", flexShrink: 0 },
   slBarRow: { display: "flex", alignItems: "center", gap: 2, width: "100%", paddingRight: 8 },
   slBarNameBtn: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 9, background: "none", border: "none", cursor: "pointer", padding: "11px 4px 11px 12px", textAlign: "left" },
@@ -10297,9 +10520,9 @@ const rawStyles = {
   slStatNumAccent: { color: "var(--gold)" },
   slStatLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 8, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--dim)", marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   slSheetHead: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 },
-  slSheetNew: { background: "rgba(227,168,59,0.08)", border: "1px solid rgba(227,168,59,0.5)", borderRadius: 8, padding: "7px 12px", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
+  slSheetNew: { background: "rgba(var(--gold-rgb), 0.08)", border: "1px solid rgba(var(--gold-rgb), 0.5)", borderRadius: 8, padding: "7px 12px", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", cursor: "pointer" },
   slSwitchRow: { display: "flex", alignItems: "flex-start", gap: 9, borderRadius: 11, padding: 9, border: "1px solid transparent", marginBottom: 3 },
-  slSwitchRowCur: { background: "rgba(227,168,59,0.07)", border: "1px solid rgba(227,168,59,0.3)" },
+  slSwitchRowCur: { background: "rgba(var(--gold-rgb), 0.07)", border: "1px solid rgba(var(--gold-rgb), 0.3)" },
   slSwitchStar: { width: 26, height: 26, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", cursor: "pointer", marginTop: -1, padding: 0 },
   slSwitchRowMain: { flex: 1, minWidth: 0, background: "none", border: "none", textAlign: "left", cursor: "pointer", padding: 0, paddingTop: 3 },
   slSwitchName: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 20, lineHeight: 1.2, color: "var(--text)" },
@@ -10314,13 +10537,13 @@ const rawStyles = {
   slToggleRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 16 },
   slToggleTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14.5, color: "var(--text)", display: "flex", alignItems: "center", gap: 6 },
   slToggleSwitch: { width: 42, height: 24, borderRadius: 12, background: "var(--surface-raised)", border: "1px solid var(--line)", position: "relative", flexShrink: 0, cursor: "pointer" },
-  slToggleSwitchOn: { background: "rgba(227,168,59,0.22)", border: "1px solid var(--gold)" },
+  slToggleSwitchOn: { background: "rgba(var(--gold-rgb), 0.22)", border: "1px solid var(--gold)" },
   slToggleKnob: { position: "absolute", top: 2, left: 2, width: 18, height: 18, borderRadius: "50%", background: "var(--dim)", transition: "left 0.15s" },
   slToggleKnobOn: { left: 20, background: "var(--gold)" },
   slFieldLabel: { fontFamily: "var(--mono)", fontSize: 9.5, color: "var(--dim)", letterSpacing: "0.09em", textTransform: "uppercase", marginBottom: 4 },
   slStartRow: { display: "flex", gap: 6, flexWrap: "wrap" },
   slStartChip: { background: "none", border: "1px solid var(--line)", borderRadius: 6, padding: "6px 10px", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 11.5, cursor: "pointer" },
-  slStartChipOn: { color: "var(--gold)", border: "1px solid rgba(227,168,59,0.5)" },
+  slStartChipOn: { color: "var(--gold)", border: "1px solid rgba(var(--gold-rgb), 0.5)" },
   slFormActions: { display: "flex", gap: 8, marginTop: 16 },
   slStepRow: { display: "flex", alignItems: "center", gap: 14, marginTop: 6 },
   slStep: { width: 34, height: 34, borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 19, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation" },
@@ -10360,7 +10583,7 @@ const rawStyles = {
   sidebarClose: { background: "none", border: "none", padding: 6, margin: -6, cursor: "pointer", display: "flex" },
   sidebarScroll: { flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", paddingBottom: 34 },
   sidebarSec: { padding: "12px 16px 4px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--dim)" },
-  sidebarView: { margin: "0 16px 6px", background: "var(--surface-raised)", border: "1px solid rgba(227,168,59,0.45)", borderRadius: 8, padding: "8px 10px", color: "var(--gold)", fontSize: 16, fontFamily: "var(--display)" },
+  sidebarView: { margin: "0 16px 6px", background: "var(--surface-raised)", border: "1px solid rgba(var(--gold-rgb), 0.45)", borderRadius: 8, padding: "8px 10px", color: "var(--gold)", fontSize: 16, fontFamily: "var(--display)" },
   sidebarItem: { display: "flex", alignItems: "center", gap: 14, minHeight: 46, padding: "0 18px", color: "var(--text)", fontSize: 15.5, fontFamily: "var(--body)", background: "none", border: "none", textAlign: "left", cursor: "pointer", width: "100%", flexShrink: 0 },
   sidebarBadge: { marginLeft: "auto", background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 11, borderRadius: 9, padding: "1px 7px" },
   sidebarCount: { marginLeft: "auto", fontFamily: "var(--mono)", fontSize: 12, color: "var(--dim)" },
@@ -10390,11 +10613,11 @@ const rawStyles = {
   wsStep: { width: 24, height: 26, borderRadius: 7, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--gold)", fontFamily: "var(--mono)", fontSize: 15, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, cursor: "pointer", touchAction: "manipulation" },
   wsCountInput: { width: 36, height: 26, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 7, color: "var(--text)", fontFamily: "var(--mono)", fontSize: 16, textAlign: "center", padding: 0 },
   wsBody: { position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflowY: "hidden", touchAction: "none" },
-  wsDropLine: { position: "absolute", left: 0, right: 0, height: 3, borderRadius: 2, background: "var(--gold)", boxShadow: "0 0 6px rgba(227,168,59,0.7)", pointerEvents: "none", zIndex: 30 },
+  wsDropLine: { position: "absolute", left: 0, right: 0, height: 3, borderRadius: 2, background: "var(--gold)", boxShadow: "0 0 6px rgba(var(--gold-rgb), 0.7)", pointerEvents: "none", zIndex: 30 },
   wsSpotWrap: { position: "relative", flexShrink: 0, borderRadius: 7, overflow: "hidden" },
   wsSpot: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 7, padding: "0 5px 0 3px", transition: "transform .18s ease", cursor: "pointer" },
   wsSpotEmpty: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, background: "var(--bg)", transition: "transform .18s ease", border: "1px dashed var(--line)", borderRadius: 7, padding: "0 5px 0 3px", cursor: "pointer" },
-  wsSpotDrop: { border: "1px solid var(--gold)", background: "rgba(227,168,59,0.14)" },
+  wsSpotDrop: { border: "1px solid var(--gold)", background: "rgba(var(--gold-rgb), 0.14)" },
   wsNum: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", minWidth: 15, textAlign: "right", flexShrink: 0 },
   wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
   wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
@@ -10423,25 +10646,26 @@ const rawStyles = {
   wsPickRow: { display: "flex", alignItems: "center", gap: 12, width: "100%", padding: "6px 8px", minHeight: 44.5, background: "none", border: "none", boxShadow: "inset 0 1px 0 var(--line)", color: "var(--text)", textAlign: "left", cursor: "pointer" },
   wsGroupLabel: { fontFamily: "var(--mono)", fontSize: 9.5, color: "var(--dim)", letterSpacing: "0.09em", textTransform: "uppercase", padding: "14px 8px 6px" },
   wsWhere: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--dim)", flexShrink: 0, whiteSpace: "nowrap", marginLeft: "auto", paddingLeft: 8 },
-  slBarToggleOn: { background: "rgba(227,168,59,0.14)", borderRadius: 8 },
+  slBarToggleOn: { background: "rgba(var(--gold-rgb), 0.14)", borderRadius: 8 },
   sheetEmpty: { color: "var(--dim)", textAlign: "center", padding: "30px 10px", fontSize: 13.5 },
   sheetDone: { marginTop: 10, background: "var(--gold)", color: "var(--bg)", border: "none", borderRadius: 10, padding: "12px", fontFamily: "var(--display)", fontWeight: 600, fontSize: 16, cursor: "pointer", flexShrink: 0 },
   undoToast: { position: "absolute", left: 16, right: 16, bottom: 24, display: "flex", alignItems: "center", gap: 12, background: "#2a2a2e", border: "1px solid var(--line)", borderRadius: 12, padding: "12px 14px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 80, fontSize: 14.5, overflow: "hidden", animation: "slToastIn .2s ease", touchAction: "none" },
   undoToastMsg: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text)" },
   undoToastBtn: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--body)", fontWeight: 600, fontSize: 15, padding: "4px 2px", cursor: "pointer" },
   undoToastBar: { position: "absolute", left: 0, bottom: 0, height: 2, background: "var(--gold)", width: "100%" },
-  fab: { position: "absolute", right: 18, bottom: 22, width: 52, height: 52, borderRadius: "50%", background: "var(--gold)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 6px 18px rgba(227,168,59,0.35)" },
+  fab: { position: "absolute", right: 18, bottom: 22, width: 52, height: 52, borderRadius: "50%", background: "var(--gold)", border: "none", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", boxShadow: "0 6px 18px rgba(var(--gold-rgb), 0.35)" },
   detailWrap: { position: "absolute", inset: 0, background: "var(--bg)", display: "flex", flexDirection: "column", touchAction: "pan-y" },
-  detailTopBar: { display: "flex", alignItems: "flex-start", gap: 6, padding: "12px 12px 10px", borderBottom: "1px solid var(--line)", position: "relative" },
-  backStack: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, flexShrink: 0, marginTop: 3 },
+  detailTopBar: { display: "flex", alignItems: "center", gap: 6, padding: "9px 12px 9px", background: "var(--bg)", position: "relative" },
+  backStack: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1, flexShrink: 0 },
   backBtn: { display: "flex", alignItems: "center", gap: 2, background: "none", border: "none", color: "var(--text)", fontFamily: "var(--body)", fontSize: 13.5, cursor: "pointer", padding: "2px 2px 2px 0", whiteSpace: "nowrap" },
   dotBtn: { background: "none", border: "none", cursor: "pointer", padding: 4, display: "flex" },
   dotPicker: { position: "absolute", top: "100%", left: 0, marginTop: 6, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 8, display: "flex", gap: 6, zIndex: 30, boxShadow: "0 8px 20px rgba(0,0,0,0.4)" },
   dotSwatch: { width: 22, height: 22, borderRadius: "50%", cursor: "pointer", flexShrink: 0 },
   titleWrap: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column" },
   dupTitleWarn: { color: "var(--needs)", fontSize: 13, lineHeight: 1.35, padding: "2px 4px 0" },
-  titleInputTop: { flex: 1, minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 700, fontSize: 30, lineHeight: 1.15, padding: "2px 4px" },
-  topRightIcons: { display: "flex", alignItems: "center", gap: 8, flexShrink: 0, marginTop: 9 },
+  titleInputTop: { width: "100%", minWidth: 0, background: "transparent", border: "none", color: "var(--text)", fontFamily: "var(--title)", fontWeight: 700, fontSize: 30, lineHeight: 1.15, padding: "2px 4px", whiteSpace: "nowrap" },
+  // one line; SongDetail shrinks fontSize to fit
+  topRightIcons: { display: "flex", alignItems: "center", gap: 8, flexShrink: 0 },
   metaEllipsisBtn: { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
   metaMenu: { position: "absolute", top: "100%", right: 0, marginTop: 6, background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 10, padding: 12, minWidth: 190, zIndex: 30, boxShadow: "0 8px 20px rgba(0,0,0,0.4)" },
   metaMenuLabel: { fontSize: 10.5, textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--dim)", marginBottom: 5, fontFamily: "var(--display)", fontWeight: 600 },
@@ -10449,7 +10673,8 @@ const rawStyles = {
   metaMenuVersion: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--dim)", textAlign: "center", paddingTop: 8, marginTop: 4, borderTop: "1px solid var(--line)" },
   metaSelect: { flex: 1, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 8, padding: "7px 6px", color: "var(--text)", fontSize: 16, fontFamily: "var(--display)", minWidth: 0 },
   metaIconBtn: { background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 8, width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0 },
-  detailScroll: { flex: 1, overflowY: "auto", padding: "4px 16px 24px", touchAction: "pan-y" },
+  detailScroll: { flex: 1, overflowY: "auto", padding: "0 16px 24px", touchAction: "pan-y" },
+  detailBody: { flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column" },
   detailScrollFlush: { padding: 0 },
   songwriterPane: { minHeight: "100%" },
   songwriterMissing: { padding: "24px 16px", color: "var(--dim)", fontSize: 14, textAlign: "center" },
@@ -10466,12 +10691,12 @@ const rawStyles = {
   // Set assignment control
   setAssignWrap: { padding: "12px 4px 8px", display: "flex", gap: 6, flexWrap: "wrap" },
   setAssignChip: { flex: 1, minWidth: 0, padding: "8px 4px", borderRadius: 8, border: "1.5px solid var(--line)", background: "transparent", color: "var(--dim)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, textAlign: "center", cursor: "pointer", transition: "all 0.15s", WebkitTapHighlightColor: "transparent" },
-  setAssignChipActive: { border: "1.5px solid var(--gold)", background: "rgba(227,168,59,0.12)", color: "var(--gold)" },
+  setAssignChipActive: { border: "1.5px solid var(--gold)", background: "rgba(var(--gold-rgb), 0.12)", color: "var(--gold)" },
   // Tags section
   tagsSection: { padding: "8px 4px 4px" },
   tagsLabel: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--dim)", marginBottom: 6 },
   tagsRow: { display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" },
-  tagChip: { display: "inline-flex", alignItems: "center", padding: "5px 12px", borderRadius: 20, border: "1.5px solid var(--gold)", background: "rgba(227,168,59,0.10)", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12.5 },
+  tagChip: { display: "inline-flex", alignItems: "center", padding: "5px 12px", borderRadius: 20, border: "1.5px solid var(--gold)", background: "rgba(var(--gold-rgb), 0.10)", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 12.5 },
   tagAddBtn: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 14, border: "1.5px dashed var(--line)", background: "none", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
   // Section content preview (collapsed)
   sectionPreview: { fontFamily: "var(--body)", fontWeight: 400, fontSize: 13, color: "var(--dim)", opacity: 0.55, marginLeft: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 },
@@ -10498,7 +10723,7 @@ const rawStyles = {
   // Metronome section — expanded blinking bar + nudge + tap
   metroPanel: { padding: "4px 0 10px 0", display: "flex", flexDirection: "column" },
   metroRow: { display: "flex", alignItems: "stretch", gap: 6 },
-  metroBar: { flex: 1, minWidth: 0, height: 42, borderRadius: 9, border: "1.5px solid var(--line)", background: "var(--surface)", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
+  metroBar: { flex: 1, minWidth: 0, height: 32, borderRadius: 9, border: "1.5px solid var(--line)", background: "var(--surface)", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
   metroBarPaused: { border: "1.5px dashed var(--line)" },
   metroBarIdle: { border: "1.5px dashed var(--line)", opacity: 0.55, cursor: "default" },
   metroStep: { width: 34, flexShrink: 0, borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--text)", fontSize: 20, fontFamily: "var(--mono)", lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", touchAction: "manipulation", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", WebkitTapHighlightColor: "transparent" },
@@ -10524,14 +10749,17 @@ const rawStyles = {
   linkChipZone: { flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
   linkChip: { display: "flex", alignItems: "center", gap: 6, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 20, padding: "7px 14px", fontSize: 13, color: "var(--gold)", textDecoration: "none" },
   // Song detail tab bar
-  songTabBar: { display: "flex", flexShrink: 0, margin: "4px 14px 8px", background: "rgba(118,118,128,0.24)", borderRadius: 9, padding: 2, gap: 2 },
+  songTabBar: { position: "absolute", top: 0, left: 14, right: 14, zIndex: 5, display: "flex", background: "rgba(42,42,46,0.82)", backdropFilter: "saturate(180%) blur(20px)", WebkitBackdropFilter: "saturate(180%) blur(20px)", boxShadow: "0 4px 10px -2px rgba(0,0,0,0.6)", borderRadius: 9, padding: 2, gap: 2 },
   songTabBtn: { flex: 1, background: "transparent", border: "none", borderRadius: 7, color: "var(--text)", fontFamily: "var(--display)", fontWeight: 700, fontSize: 14, padding: "7px 0", cursor: "pointer", textAlign: "center" },
   songTabBtnActive: { background: "var(--gold)", color: "var(--bg)", boxShadow: "0 3px 8px rgba(0,0,0,0.12), 0 3px 1px rgba(0,0,0,0.04)" },
   // Attachments tab styles
   attachSection: { borderBottom: "1px solid var(--line)", padding: "0 14px" },
   attachSectionHeader: { display: "flex", alignItems: "center", gap: 5, padding: "9px 0" },
   attachList: { display: "flex", flexDirection: "column", gap: 0 },
-  attachItem: { display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: "1px solid var(--line)", textDecoration: "none", cursor: "pointer" },
+  attachItem: { display: "flex", alignItems: "center", gap: 10, padding: "8px 12px", textDecoration: "none", cursor: "pointer" },
+  attachItemLine: { borderTop: "1px solid var(--line)" },
+  attachAddRow: { display: "flex", alignItems: "center", gap: 10, width: "100%", background: "none", border: "none", padding: "0 12px", height: 44, color: "var(--gold)", fontFamily: "var(--body)", fontSize: 14, fontWeight: 500, textAlign: "left", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
+  attachAddIcon: { width: 32, display: "flex", justifyContent: "center", flexShrink: 0 },
   attachItemIcon: { width: 32, height: 32, borderRadius: 7, background: "var(--surface)", border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
   attachItemText: { flex: 1, minWidth: 0 },
   attachItemName: { fontFamily: "var(--body)", fontSize: 14, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
@@ -10549,7 +10777,11 @@ const rawStyles = {
   navBtn: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, background: "none", border: "none", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 14, padding: "14px 8px", cursor: "pointer" },
   navBtnDisabled: { color: "var(--dim)", opacity: 0.35, cursor: "default" },
   arrTable: { display: "flex", flexDirection: "column", gap: 3 },
-  arrEditBanner: { fontSize: 11, color: "var(--gold)", background: "rgba(227,168,59,0.1)", borderRadius: 6, padding: "5px 8px", marginBottom: 2 },
+  arrPlainList: { display: "flex", flexDirection: "column", gap: 3 },
+  arrCardBox: { background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 8, overflow: "hidden" },
+  arrCardRowLine: { borderTop: "1px solid var(--line)" },
+  arrCardCell: { padding: "3px 6px", lineHeight: 1.3 },
+  arrEditBanner: { fontSize: 11, color: "var(--gold)", background: "rgba(var(--gold-rgb), 0.1)", borderRadius: 6, padding: "5px 8px", marginBottom: 2 },
   arrHeaderRow: { display: "flex", gap: 3, padding: "0 0 3px" },
   arrHeaderInner: { display: "flex", flex: 1, alignItems: "center", position: "relative", minWidth: 0 },
   arrHeaderCell: { fontFamily: "var(--display)", fontSize: 11, fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--dim)" },
@@ -10585,6 +10817,41 @@ const rawStyles = {
   todoScreenBack: { background: "none", border: "none", display: "flex", padding: 4 },
   todoScreenTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 17, color: "var(--text)" },
   todoScreenBody: { flex: 1, overflowY: "auto", padding: "4px 14px 24px" },
+  // iPhone-style group (2.3.0-beta3): a small grey label above a rounded card. Song page sections and Settings use it.
+  groupLabel: { display: "flex", alignItems: "center", padding: "14px 6px 0", minHeight: 32, fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)" },
+  groupCard: { background: "var(--surface)", borderRadius: 12, overflow: "hidden" },
+  // song page sections (2.3.0-beta3)
+  secList: { display: "flex", flexDirection: "column", position: "relative" },
+  secOpen: { marginBottom: 8 },
+  secLabelRow: { display: "flex", alignItems: "center", gap: 6, padding: "0 6px", minHeight: 30, cursor: "pointer", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none", WebkitTapHighlightColor: "transparent" },
+  secLabelText: { fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", whiteSpace: "nowrap" },
+  secPreview: { fontFamily: "var(--body)", fontWeight: 400, fontSize: 13, color: "var(--dim)", opacity: 0.55, marginLeft: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 },
+  secLineRow: { display: "flex", alignItems: "center", gap: 6, padding: "0 14px 0 26px", height: 30 },
+  secLineName: { flex: "0 0 128px", overflow: "hidden", textOverflow: "ellipsis", fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", whiteSpace: "nowrap", cursor: "default", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" },
+  secLineInput: { flex: 1, minWidth: 0, height: 30, background: "transparent", border: "none", padding: 0, color: "var(--text)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500 },
+  secShowBtn: { display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: 0, height: 30, color: "var(--text)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500, cursor: "pointer" },
+  secLifted: { position: "relative", zIndex: 61, background: "var(--bg)", borderRadius: 14, boxShadow: "0 12px 32px rgba(0,0,0,0.55)" },
+  secDragging: { position: "relative", zIndex: 10, background: "var(--surface-raised)", borderRadius: 12, outline: "1px solid var(--gold)", boxShadow: "0 10px 28px rgba(0,0,0,0.6)" },
+  secDropLine: { position: "absolute", left: 4, right: 4, height: 3, borderRadius: 2, background: "var(--gold)", boxShadow: "0 0 6px rgba(var(--gold-rgb), 0.7)", pointerEvents: "none", zIndex: 9 },
+  hiddenRow: { display: "flex", alignItems: "center", padding: "0 10px 0 14px", minHeight: 40 },
+  hiddenRowLine: { borderTop: "1px solid var(--line)" },
+  hiddenRowName: { flex: 1, fontSize: 16, color: "var(--dim)" },
+  hiddenShowBtn: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 700, fontSize: 14, padding: "6px 4px", cursor: "pointer" },
+  cardTextarea: { width: "100%", display: "block", background: "transparent", border: "none", borderRadius: 0, padding: "8px 10px", color: "var(--text)", fontSize: 16, lineHeight: 1.35, resize: "none" },
+  cardInput: { width: "100%", display: "block", background: "transparent", border: "none", padding: "8px 10px", color: "var(--text)", fontSize: 16.5 },
+  metroCardFields: { display: "flex", alignItems: "baseline", gap: 20, padding: "9px 8px 3px 10px" },
+  metroCardBody: { padding: "0 6px 3px" },
+  // the floating hold menu (FloatMenu)
+  floatShade: { position: "absolute", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.35)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
+  floatMenu: { position: "absolute", zIndex: 62, width: 250, background: "rgba(44,44,48,0.94)", borderRadius: 14, overflow: "hidden", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" },
+  floatMenuHeader: { padding: "10px 16px 8px", fontSize: 13, color: "var(--dim)" },
+  floatMenuItem: { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", color: "var(--text)", fontSize: 16.5, fontFamily: "var(--body)", padding: "12px 16px", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
+  floatMenuLine: { borderTop: "0.5px solid rgba(255,255,255,0.12)" },
+  floatMenuNote: { padding: "10px 16px", fontSize: 13.5, color: "var(--text)", lineHeight: 1.4 },
+  settingsColorRow: { display: "flex", alignItems: "center", gap: 12, width: "100%", background: "none", border: "none", padding: "0 14px", minHeight: 48, cursor: "pointer", textAlign: "left", WebkitTapHighlightColor: "transparent" },
+  settingsColorRowLine: { borderTop: "1px solid var(--line)" },
+  settingsSwatch: { width: 20, height: 20, borderRadius: "50%", flexShrink: 0 },
+  settingsColorName: { flex: 1, fontFamily: "var(--display)", fontWeight: 700, fontSize: 16.5, color: "var(--text)" },
   todoScreenSongLabel: { fontSize: 11.5, color: "var(--gold)", marginTop: 1, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer" },
   // 2.2.0 to-dos, iOS Reminders style (TodoRow, TodoSongPicker, TodoDetailsSheet)
   remRow: { position: "relative", overflow: "hidden" },
@@ -10603,7 +10870,7 @@ const rawStyles = {
   remDelete: { position: "absolute", top: 0, right: 0, height: "100%", width: 70, background: "var(--needs)", color: "#fff", border: "none", fontSize: 13, cursor: "pointer" },
   remChips: { display: "flex", gap: 8, marginTop: 9 },
   remChip: { display: "flex", alignItems: "center", gap: 5, background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 14, color: "var(--text)", fontSize: 13, padding: "5px 11px", cursor: "pointer", fontFamily: "var(--body)" },
-  remChipGold: { color: "var(--gold)", border: "1px solid rgba(227,168,59,0.45)" },
+  remChipGold: { color: "var(--gold)", border: "1px solid rgba(var(--gold-rgb), 0.45)" },
   remShadeFixed: { position: "fixed" },
   remOneList: { marginTop: 8 },
   remBlankInner: { cursor: "text" },
@@ -10675,10 +10942,10 @@ const rawStyles = {
   printSwitchRow: { display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 14 },
   printSwitch: { position: "relative", width: 44, height: 26, borderRadius: 13, flexShrink: 0, transition: "background 0.15s" },
   printSwitchKnob: { position: "absolute", top: 3, left: 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "transform 0.15s" },
-  copyFormatOn: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.10)" },
+  copyFormatOn: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(var(--gold-rgb), 0.10)" },
   copyFormatBtn: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", color: "var(--text)", fontFamily: "var(--body)", fontSize: 14.5, cursor: "pointer" },
   viewPickerOption: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: "13px 14px", color: "var(--text)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, cursor: "pointer" },
-  viewPickerOptionActive: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(227,168,59,0.1)" },
+  viewPickerOptionActive: { border: "1px solid var(--gold)", color: "var(--gold)", background: "rgba(var(--gold-rgb), 0.1)" },
   modalOption: { display: "block", width: "100%", textAlign: "left", background: "var(--surface-raised)", border: "1px solid var(--line)", borderRadius: 10, padding: 12, marginBottom: 10, cursor: "pointer" },
   modalOptionTitle: { fontFamily: "var(--display)", fontWeight: 600, fontSize: 14.5, color: "var(--text)", marginBottom: 2 },
   modalOptionDesc: { fontSize: 12, color: "var(--dim)" },
