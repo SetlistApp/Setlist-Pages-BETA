@@ -346,6 +346,8 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("polyline", { points: "16 3 21 3 21 8" }), /* @__PURE__ */ h("line", { x1: "4", y1: "20", x2: "21", y2: "3" }), /* @__PURE__ */ h("polyline", { points: "21 16 21 21 16 21" }), /* @__PURE__ */ h("line", { x1: "15", y1: "15", x2: "21", y2: "21" }), /* @__PURE__ */ h("line", { x1: "4", y1: "4", x2: "9", y2: "9" }));
     case "star":
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("polygon", { points: "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" }));
+    case "copy":
+      return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("rect", { x: "9", y: "9", width: "13", height: "13", rx: "2", ry: "2" }), /* @__PURE__ */ h("path", { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }));
     case "starFilled":
       return /* @__PURE__ */ h("svg", { ...common, fill: color }, /* @__PURE__ */ h("polygon", { points: "12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" }));
     case "undo":
@@ -1141,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta7";
+const APP_VERSION = "2.3.0-beta8";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1387,6 +1389,9 @@ async function loadAllDataFromSupabase() {
     // Shows the default has already moved on from by itself (2.2.0), so
     // each one moves it only once.
     defaultAutoMoved: Array.isArray(configMap.defaultAutoMoved) ? configMap.defaultAutoMoved : [],
+    // Each show's start time and show length (2.3.0-beta8), { <showId>: { startMin, lengthMin } } in minutes.
+    // A config row, not setlists columns: no database change (setlists has no free JSONB field).
+    showTimes: configMap.showTimes && typeof configMap.showTimes === "object" && !Array.isArray(configMap.showTimes) ? configMap.showTimes : {},
     sectionOrder,
     songOrder,
     sectionDefs: configMap.sectionDefs || [],
@@ -2479,7 +2484,7 @@ function useGeneralTodos(env) {
   }
   return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
 }
-const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved" };
+const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes" };
 function sharedKeyParts(key) {
   const i = key.indexOf(":");
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
@@ -2696,6 +2701,7 @@ function App() {
   const [defaultSetlistId, setDefaultSetlistId] = useState(null);
   const [deletedSetlists, setDeletedSetlists] = useState([]);
   const [defaultAutoMoved, setDefaultAutoMoved] = useState([]);
+  const [showTimes, setShowTimes] = useState({});
   const [serverLoaded, setServerLoaded] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dupFromId, setDupFromId] = useState(null);
@@ -3142,11 +3148,12 @@ function App() {
         else if (id === "tags") setKnownTags(written);
         else if (id === "originalsOrder") setOriginalsOrder(written);
         else if (id === "defaultAutoMoved") setDefaultAutoMoved(written);
+        else if (id === "showTimes") setShowTimes(written || {});
       }
     }
   });
   const sharedVals = useRef({});
-  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved };
+  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes };
   function changeShared(key, fn) {
     const prev = sharedVals.current[key];
     const next = fn(prev);
@@ -3157,6 +3164,7 @@ function App() {
     else if (key === "tags") setKnownTags(next);
     else if (key === "originalsOrder") setOriginalsOrder(next);
     else if (key === "defaultAutoMoved") setDefaultAutoMoved(next);
+    else if (key === "showTimes") setShowTimes(next || {});
     if (!loaded) return;
     shared.update("config:" + key, next, { base: prev === void 0 ? null : prev });
   }
@@ -3528,6 +3536,7 @@ function App() {
         setSetlists(loadedSetlists);
         setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
         setDefaultAutoMoved(data.defaultAutoMoved || []);
+        setShowTimes(data.showTimes || {});
         purgeOldDeletedShows(data.deletedSetlists);
         if (!data.offline) setServerLoaded(true);
         const loadedDefaultId = data.defaultSetlistId && loadedSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
@@ -3673,6 +3682,7 @@ function App() {
       setSetlists(nextSetlists);
       setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
       setDefaultAutoMoved(data.defaultAutoMoved || []);
+      setShowTimes(data.showTimes || {});
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
           const prevShow = nextSetlists.find((sl) => sl.id === prevDefaultId);
@@ -4080,6 +4090,11 @@ function App() {
     isUndoRedoRef.current = false;
   }
   const songsById = useMemo(() => songs ? Object.fromEntries(songs.map((s) => [s.id, s])) : {}, [songs]);
+  const songLengthSecs = (id) => {
+    const sg = songsById[id];
+    const n = sg ? Number(sg.lengthSec) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
   const activeSetlist = useMemo(
     () => setlists.find((s) => s.id === activeSetlistId) || null,
     [setlists, activeSetlistId]
@@ -4538,7 +4553,7 @@ function App() {
     if (Object.keys(changed).length) scheduleSetlistFieldsSave(id, changed);
     if (setsChanged) scheduleSetlistSetsSave(id, nextSets, cur.sets);
   }
-  function createSetlist({ venue, date, notes, copyFrom, copyFromId, setCount, breakMin }) {
+  function createSetlist({ venue, date, notes, copyFrom, copyFromId, setCount, breakMin, startMin, lengthMin, isDefault }) {
     const id = uid();
     const source = copyFromId ? setlists.find((sl) => sl.id === copyFromId) : activeSetlist;
     const base = copyFrom && source ? source.sets : null;
@@ -4547,7 +4562,24 @@ function App() {
     const next = { id, name: venue || "New Show", venue: venue || "", date: date || "", notes: notes || "", sets };
     setSetlists((prev) => [...prev, next]);
     scheduleSetlistFieldsSave(id, {}, next);
+    if (startMin != null || lengthMin != null) setShowTime(id, { startMin: startMin != null ? startMin : null, lengthMin: lengthMin != null ? lengthMin : null });
     selectSetlist(id);
+    if (isDefault) setBandDefaultSetlist(id);
+  }
+  function setShowTime(id, patch) {
+    changeShared("showTimes", (prev) => {
+      const all = prev && typeof prev === "object" ? prev : {};
+      const cur = all[id] || {};
+      const merged = { ...cur, ...patch };
+      Object.keys(merged).forEach((k) => {
+        if (merged[k] == null) delete merged[k];
+      });
+      if (stableStringify(merged) === stableStringify(cur)) return prev;
+      const out = { ...all };
+      if (Object.keys(merged).length) out[id] = merged;
+      else delete out[id];
+      return out;
+    });
   }
   function removeSetlist(id) {
     if (setlists.length <= 1) return;
@@ -4766,15 +4798,18 @@ function App() {
   const setlistBar = /* @__PURE__ */ h(
     SetlistBar,
     {
-      setlist: activeSetlist,
+      setlist: activeSetlist ? { ...activeSetlist, ...showTimes[activeSetlist.id] || {} } : null,
       now: nowTick,
       onSwitch: () => setShowSetlistSwitch(true),
-      onEdit: () => {
-        setDupFromId(null);
-        setShowSetlistEdit("edit");
-      },
+      mode: setlistMode
+    }
+  );
+  const wholeShowToggle = /* @__PURE__ */ h(
+    WholeShowToggle,
+    {
       mode: setlistMode,
-      onToggleMode: () => {
+      disabled: !activeSetlist,
+      onToggle: () => {
         const next = setlistMode === "grid" ? "list" : "grid";
         setSetlistMode(next);
         saveSetlistMode(next);
@@ -4802,9 +4837,10 @@ function App() {
       searchInputRef,
       saveState,
       syncStatus,
-      lastSaveError
+      lastSaveError,
+      right: activeTab === "Setlist" ? wholeShowToggle : null
     }
-  ), /* @__PURE__ */ h(OverviewTabs, { activeTab, counts: tabCounts, onPick: (t) => {
+  ), /* @__PURE__ */ h(OverviewTabs, { activeTab, counts: tabCounts, tight: activeTab === "Setlist", onPick: (t) => {
     if (query.trim()) {
       clearSearch();
       setActiveTab(t);
@@ -5098,6 +5134,13 @@ function App() {
       },
       onDelete: removeSetlist,
       onSetDefault: setBandDefaultSetlist,
+      onRename: (id, nm) => saveSetlistMeta(id, { venue: nm, name: nm }),
+      onNotes: (id, t) => saveSetlistMeta(id, { notes: t }),
+      onDate: (id, d) => saveSetlistMeta(id, { date: d }),
+      onTimes: setShowTime,
+      onSets: (id, next) => saveSetlistMeta(id, {}, normalizeSets(next)),
+      showTimes,
+      lengthOf: songLengthSecs,
       onPick: (id) => {
         selectSetlist(id);
         setShowSetlistSwitch(false);
@@ -5237,8 +5280,8 @@ function SearchStatus({ saveState, syncStatus, lastError, typing }) {
   const showDiag = () => alert((lastError ? "Last save error:\n" + lastError + "\n\n" : "") + formatDiagLog());
   return /* @__PURE__ */ h("span", { style: { ...styles.searchStatus, color }, onClick: showDiag, title: lastError || "Tap for diagnostics", "data-save-status": "" }, label);
 }
-function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError }) {
-  return /* @__PURE__ */ h("div", { style: styles.topBar }, /* @__PURE__ */ h("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ h(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.burgerDot })), /* @__PURE__ */ h("div", { style: styles.searchField }, /* @__PURE__ */ h(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ h("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ h(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ h("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ h(Icon, { name: "x", size: 15, color: "var(--dim)" }))));
+function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError, right }) {
+  return /* @__PURE__ */ h("div", { style: styles.topBar }, /* @__PURE__ */ h("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ h(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.burgerDot })), /* @__PURE__ */ h("div", { style: styles.searchField }, /* @__PURE__ */ h(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ h("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ h(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ h("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ h(Icon, { name: "x", size: 15, color: "var(--dim)" }))), right);
 }
 function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
   const act = (fn) => () => {
@@ -5291,8 +5334,8 @@ function SettingsScreen({ onClose }) {
     ))))
   );
 }
-function OverviewTabs({ activeTab, counts, onPick }) {
-  return /* @__PURE__ */ h("div", { style: styles.utabs, role: "tablist" }, TABS.map((t) => {
+function OverviewTabs({ activeTab, counts, onPick, tight }) {
+  return /* @__PURE__ */ h("div", { style: { ...styles.utabs, ...tight ? { marginBottom: 6 } : null }, role: "tablist" }, TABS.map((t) => {
     const on = t === activeTab;
     return /* @__PURE__ */ h("button", { key: t, role: "tab", "aria-selected": on, onClick: () => onPick(t), style: { ...styles.utab, ...on ? styles.utabActive : {} } }, t, /* @__PURE__ */ h("span", { style: { ...styles.utabCount, ...on ? styles.utabCountActive : {} } }, counts[t]));
   }));
@@ -5507,22 +5550,46 @@ function formatSetlistDate(iso) {
   const yy = String(d.getFullYear()).slice(-2);
   return dow + " " + (d.getMonth() + 1) + "/" + d.getDate() + "/" + yy;
 }
-function SetlistBar({ setlist, now, onSwitch, onEdit, mode, onToggleMode }) {
+function showStartLabel(setlist) {
+  const m = setlist && setlist.startMin != null ? Number(setlist.startMin) : NaN;
+  if (!Number.isFinite(m)) return "";
+  const h2 = Math.floor(m / 60) % 24, mm = m % 60;
+  return (h2 + 11) % 12 + 1 + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h2 < 12 ? " AM" : " PM");
+}
+function SetlistBar({ setlist, now, onSwitch, mode }) {
   const name = setlist ? setlist.venue || setlist.name || "Untitled show" : "No show selected";
-  const dateStr = setlist ? showBarDate(setlist.date, now) : "";
   const past = !!setlist && isPastShow(setlist, now);
-  return /* @__PURE__ */ h("div", { style: styles.slBar, "data-dnd-skip": "" }, /* @__PURE__ */ h("div", { style: styles.slBarRow }, /* @__PURE__ */ h("button", { style: styles.slBarNameBtn, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ h("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ h("span", { style: styles.slBarName }, name), dateStr && /* @__PURE__ */ h("span", { style: { ...styles.slBarDate, ...past ? { color: "var(--dim)" } : null }, "data-show-date": "" }, dateStr)), onToggleMode && /* @__PURE__ */ h(
+  const word = setlist ? showCountdown(setlist.date, now) : "";
+  const p = setlist ? showDateParts(setlist.date) : null;
+  const start = past ? "" : showStartLabel(setlist);
+  const two = !!(word && word !== "Past" && p);
+  const dateStr = setlist ? showBarDate(setlist.date, now) : "";
+  const nameRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el) return;
+    let fs = 20.5;
+    el.style.fontSize = fs + "px";
+    while (el.scrollWidth > el.clientWidth + 0.5 && fs > 18.5) {
+      fs = Math.max(18.5, fs - 0.5);
+      el.style.fontSize = fs + "px";
+    }
+  });
+  return /* @__PURE__ */ h("div", { style: { ...styles.slBar, marginBottom: mode === "grid" ? 5 : 1 }, "data-dnd-skip": "" }, /* @__PURE__ */ h("div", { style: styles.slBarRow }, /* @__PURE__ */ h("button", { style: { ...styles.slBarNameBtn, paddingTop: 5.3, paddingBottom: 5.3 }, onClick: onSwitch, "aria-label": "Switch shows" }, /* @__PURE__ */ h("span", { style: styles.slBarCaretWrap }, /* @__PURE__ */ h(Icon, { name: "chevronDown", size: 15, color: "var(--gold)" })), /* @__PURE__ */ h("span", { ref: nameRef, style: { ...styles.slBarName, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", overflowWrap: "normal", lineHeight: "25.42px" } }, name), two ? /* @__PURE__ */ h("span", { style: { ...styles.slBarDate, lineHeight: 1, textAlign: "center" }, "data-show-date": "" }, /* @__PURE__ */ h("span", { style: { display: "block" } }, [p.mo + "/" + p.d, start].filter(Boolean).join(" \xB7 ")), /* @__PURE__ */ h("span", { style: { display: "block" } }, word)) : dateStr && /* @__PURE__ */ h("span", { style: { ...styles.slBarDate, ...past ? { color: "var(--dim)" } : null }, "data-show-date": "" }, [dateStr, start].filter(Boolean).join(" \xB7 ")))));
+}
+function WholeShowToggle({ mode, disabled, onToggle }) {
+  return /* @__PURE__ */ h(
     "button",
     {
-      style: { ...styles.slBarInfoBtn, ...mode === "grid" ? styles.slBarToggleOn : null },
-      onClick: onToggleMode,
-      disabled: !setlist,
+      style: { ...styles.slBarInfoBtn, width: 36, height: 36, padding: 0, alignItems: "center", justifyContent: "center", marginRight: -6, ...mode === "grid" ? styles.slBarToggleOn : null },
+      onClick: onToggle,
+      disabled,
       "aria-label": mode === "grid" ? "Show as a list" : "Show the whole show",
       "aria-pressed": mode === "grid",
       "data-mode-toggle": ""
     },
     /* @__PURE__ */ h(Icon, { name: "columns", size: 18, color: mode === "grid" ? "var(--gold)" : "var(--dim)" })
-  ), /* @__PURE__ */ h("button", { style: styles.slBarInfoBtn, onClick: onEdit, disabled: !setlist, "aria-label": "Edit show details" }, /* @__PURE__ */ h(Icon, { name: "pencil", size: 17, color: "var(--dim)" }))));
+  );
 }
 function ShowStats({ counts, sectionOrder, setBreaks }) {
   const setNames = (sectionOrder || []).filter((n) => n !== "Not In Show");
@@ -5807,11 +5874,1063 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto", ...swipe.card }), onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ h("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ h("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ h("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ h("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ h("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ h("span", null, "Song numbers"), /* @__PURE__ */ h("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ h("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ h("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ h("span", null, "Margins"), /* @__PURE__ */ h(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ h("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ h("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ h("span", null, label), /* @__PURE__ */ h("span", { style: styles.wsCount }, /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ h("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share / Print PDF" : "Making the PDF\u2026"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
 }
 const SHOW_REVEAL_PX = 100;
-function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
+const PICK_ITEM = 34;
+const PICK_ROWS = 5;
+const PICK_PILL = { background: "rgba(118,118,128,0.24)", borderRadius: 7, padding: "5px 11px", border: "none", fontFamily: "var(--body)", fontSize: 16, lineHeight: "22px", whiteSpace: "nowrap", cursor: "pointer" };
+const pickYmd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const pickClock = (m) => {
+  const h2 = Math.floor(m / 60) % 24, mm = m % 60;
+  return (h2 + 11) % 12 + 1 + ":" + String(mm).padStart(2, "0") + (h2 < 12 ? " AM" : " PM");
+};
+const pickDur = (m) => {
+  const h2 = Math.floor(m / 60), r = m % 60;
+  return h2 ? h2 + " hr" + (r ? " " + r + " min" : "") : r + " min";
+};
+const pickDateLabel = (ymd) => {
+  if (!ymd) return "None";
+  const d = /* @__PURE__ */ new Date(String(ymd).slice(0, 10) + "T12:00:00");
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+};
+function pickParse(kind, text, ref) {
+  const t = String(text || "").trim().toLowerCase();
+  if (!t) return void 0;
+  if (kind === "date") {
+    let m2 = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m2) return pickYmd(new Date(+m2[1], +m2[2] - 1, +m2[3]));
+    m2 = t.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$/);
+    const base = ref ? /* @__PURE__ */ new Date(String(ref).slice(0, 10) + "T12:00:00") : /* @__PURE__ */ new Date();
+    if (m2) {
+      const y = m2[3] ? m2[3].length === 2 ? 2e3 + +m2[3] : +m2[3] : base.getFullYear();
+      const d2 = new Date(y, +m2[1] - 1, +m2[2]);
+      return isNaN(d2) ? void 0 : pickYmd(d2);
+    }
+    if (!/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/.test(t)) return void 0;
+    const d = new Date(/\d{4}/.test(t) ? t : t + " " + base.getFullYear());
+    return isNaN(d) ? void 0 : pickYmd(d);
+  }
+  if (kind === "time") {
+    const m2 = t.match(/^(\d{1,2})(?:[:.]?(\d{2}))?\s*(a|p)?/);
+    if (!m2) return void 0;
+    let h2 = +m2[1];
+    const mm = m2[2] ? +m2[2] : 0;
+    if (h2 > 23 || mm > 59) return void 0;
+    if (m2[3] === "p" && h2 < 12) h2 += 12;
+    else if (m2[3] === "a" && h2 === 12) h2 = 0;
+    else if (!m2[3] && h2 >= 1 && h2 <= 11) h2 += 12;
+    return h2 * 60 + mm;
+  }
+  if (kind === "length") {
+    let m2 = t.match(/^(\d{1,2}):(\d{2})$/);
+    if (m2) return +m2[1] * 60 + +m2[2];
+    m2 = t.match(/^(\d+(?:\.\d+)?)\s*h[a-z]*\s*(?:(\d+)\s*m?[a-z]*)?$/);
+    if (m2) return Math.round(+m2[1] * 60) + (m2[2] ? +m2[2] : 0);
+    m2 = t.match(/^(\d+)\s*m[a-z]*$/);
+    if (m2) return +m2[1];
+    m2 = t.match(/^(\d+(?:\.\d+)?)$/);
+    if (m2) return +m2[1] <= 12 ? Math.round(+m2[1] * 60) : Math.round(+m2[1]);
+    return void 0;
+  }
+  const m = t.match(/^(\d+)/);
+  return m ? Math.min(180, +m[1]) : void 0;
+}
+function PickWheelCol({ items, index, onPick, width }) {
+  const ref = useRef(null);
+  const [top, setTop] = useState(index * PICK_ITEM);
+  const busy = useRef(false);
+  const endT = useRef(null);
+  const drag = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !busy.current) {
+      el.scrollTop = index * PICK_ITEM;
+      setTop(index * PICK_ITEM);
+    }
+  }, [index]);
+  const settle = () => {
+    clearTimeout(endT.current);
+    endT.current = setTimeout(() => {
+      const el = ref.current;
+      if (!el || drag.current) return;
+      const i = Math.max(0, Math.min(items.length - 1, Math.round(el.scrollTop / PICK_ITEM)));
+      busy.current = false;
+      if (Math.abs(el.scrollTop - i * PICK_ITEM) > 1) el.scrollTo({ top: i * PICK_ITEM, behavior: "smooth" });
+      if (i !== index) onPick(i);
+    }, 140);
+  };
+  const go = (i) => {
+    const el = ref.current;
+    if (!el) return;
+    busy.current = true;
+    el.scrollTo({ top: i * PICK_ITEM, behavior: "smooth" });
+    settle();
+  };
+  return /* @__PURE__ */ h(
+    "div",
+    {
+      ref,
+      "data-wheel": "",
+      "data-swipe-ignore": "",
+      onScroll: (e) => {
+        busy.current = true;
+        setTop(e.currentTarget.scrollTop);
+        settle();
+      },
+      onPointerDown: (e) => {
+        e.stopPropagation();
+        if (e.pointerType !== "mouse") return;
+        drag.current = { y: e.clientY, s: ref.current.scrollTop, moved: false };
+        busy.current = true;
+        e.currentTarget.setPointerCapture && e.currentTarget.setPointerCapture(e.pointerId);
+        ref.current.style.scrollSnapType = "none";
+      },
+      onPointerMove: (e) => {
+        const d = drag.current;
+        if (!d) return;
+        const dy = e.clientY - d.y;
+        if (Math.abs(dy) > 3) d.moved = true;
+        ref.current.scrollTop = d.s - dy;
+      },
+      onPointerUp: (e) => {
+        const d = drag.current;
+        drag.current = null;
+        if (!d) return;
+        ref.current.style.scrollSnapType = "y mandatory";
+        if (!d.moved) {
+          const r = ref.current.getBoundingClientRect();
+          const i = Math.round((ref.current.scrollTop + e.clientY - r.top - PICK_ITEM * ((PICK_ROWS - 1) / 2) - PICK_ITEM / 2) / PICK_ITEM);
+          go(Math.max(0, Math.min(items.length - 1, i)));
+        } else settle();
+      },
+      onTouchStart: (e) => e.stopPropagation(),
+      style: {
+        position: "relative",
+        zIndex: 1,
+        width: width || 64,
+        height: PICK_ITEM * PICK_ROWS,
+        overflowY: "scroll",
+        scrollSnapType: "y mandatory",
+        scrollbarWidth: "none",
+        overscrollBehavior: "contain",
+        touchAction: "pan-y",
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        cursor: "grab",
+        WebkitMaskImage: "linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent)",
+        maskImage: "linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent)"
+      }
+    },
+    /* @__PURE__ */ h("div", { style: { height: PICK_ITEM * ((PICK_ROWS - 1) / 2) } }),
+    items.map((lab, i) => {
+      const dist = Math.abs(i * PICK_ITEM - top) / PICK_ITEM;
+      return /* @__PURE__ */ h("div", { key: i, role: "option", "aria-selected": i === index, style: { height: PICK_ITEM, lineHeight: PICK_ITEM + "px", textAlign: "center", scrollSnapAlign: "center", fontFamily: "var(--body)", fontSize: 20, color: "var(--text)", opacity: Math.max(0.25, 1 - dist * 0.3), transform: "scale(" + Math.max(0.86, 1 - dist * 0.05) + ")", whiteSpace: "nowrap" } }, lab);
+    }),
+    /* @__PURE__ */ h("div", { style: { height: PICK_ITEM * ((PICK_ROWS - 1) / 2) } })
+  );
+}
+function PickWheels({ columns }) {
+  return /* @__PURE__ */ h("div", { style: { position: "relative", display: "flex", justifyContent: "center", gap: 4, padding: "6px 12px" } }, /* @__PURE__ */ h("div", { "aria-hidden": "true", style: { position: "absolute", left: 10, right: 10, top: 6 + PICK_ITEM * ((PICK_ROWS - 1) / 2), height: PICK_ITEM, borderRadius: 8, background: "rgba(118,118,128,0.24)" } }), columns.map((c, i) => /* @__PURE__ */ h(PickWheelCol, { key: i, ...c })));
+}
+function PickCalendar({ value, today, onChange }) {
+  const sel = value ? /* @__PURE__ */ new Date(String(value).slice(0, 10) + "T12:00:00") : null;
+  const base = sel || /* @__PURE__ */ new Date(String(today).slice(0, 10) + "T12:00:00");
+  const [view, setView] = useState({ y: base.getFullYear(), m: base.getMonth() });
+  const first = new Date(view.y, view.m, 1);
+  const days = new Date(view.y, view.m + 1, 0).getDate();
+  const cells = Array.from({ length: first.getDay() }, () => null).concat(Array.from({ length: days }, (_, i) => i + 1));
+  const move = (d) => setView(({ y, m }) => {
+    const n = new Date(y, m + d, 1);
+    return { y: n.getFullYear(), m: n.getMonth() };
+  });
+  const arrow = { background: "none", border: "none", padding: "4px 10px", color: "var(--gold)", fontSize: 22, lineHeight: 1, cursor: "pointer", fontFamily: "var(--body)" };
+  return /* @__PURE__ */ h("div", { "data-calendar": "", "data-swipe-ignore": "", onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { padding: "6px 10px 10px" } }, /* @__PURE__ */ h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 4px 6px" } }, /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 17, fontWeight: 600, color: "var(--text)" } }, first.toLocaleDateString("en-US", { month: "long", year: "numeric" })), /* @__PURE__ */ h("span", { style: { display: "flex" } }, /* @__PURE__ */ h("button", { style: arrow, onClick: () => move(-1), "aria-label": "Previous month" }, "\u2039"), /* @__PURE__ */ h("button", { style: arrow, onClick: () => move(1), "aria-label": "Next month" }, "\u203A"))), /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, 1fr)", rowGap: 2 } }, ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].map((w) => /* @__PURE__ */ h("span", { key: w, style: { textAlign: "center", fontFamily: "var(--body)", fontSize: 12.5, fontWeight: 600, color: "var(--dim)", padding: "2px 0 6px" } }, w)), cells.map((d, i) => {
+    if (!d) return /* @__PURE__ */ h("span", { key: "e" + i });
+    const ymd = pickYmd(new Date(view.y, view.m, d));
+    const on = value && ymd === String(value).slice(0, 10);
+    const isToday = ymd === String(today).slice(0, 10);
+    return /* @__PURE__ */ h(
+      "button",
+      {
+        key: ymd,
+        onClick: () => onChange(ymd),
+        "aria-label": ymd,
+        "aria-pressed": !!on,
+        style: {
+          justifySelf: "center",
+          width: 40,
+          height: 40,
+          borderRadius: 20,
+          border: "none",
+          padding: 0,
+          cursor: "pointer",
+          fontFamily: "var(--body)",
+          fontSize: 19,
+          fontWeight: on || isToday ? 600 : 400,
+          background: on ? "var(--gold)" : "none",
+          color: on ? "var(--bg)" : isToday ? "var(--gold)" : "var(--text)"
+        }
+      },
+      d
+    );
+  })));
+}
+function PickPop({ anchor, onOutside, children }) {
+  const card = useRef(null);
+  const host = typeof document !== "undefined" && document.getElementById("root") && document.getElementById("root").firstElementChild || (typeof document !== "undefined" ? document.body : null);
+  useLayoutEffect(() => {
+    let raf = 0;
+    const place = () => {
+      const c = card.current;
+      if (c && anchor && anchor.isConnected) {
+        const a = anchor.getBoundingClientRect();
+        const W = window.innerWidth, H = window.innerHeight, w = c.offsetWidth, h2 = c.offsetHeight;
+        let top = a.bottom + 6;
+        if (top + h2 > H - 10) top = a.top - h2 - 6;
+        if (top < 10) top = Math.max(10, H - h2 - 10);
+        c.style.top = top + "px";
+        c.style.left = Math.max(10, Math.min(a.right - w - 4, W - w - 10)) + "px";
+        c.style.visibility = "visible";
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, [anchor]);
+  if (!host) return null;
+  const stop = (e) => e.stopPropagation();
+  return ReactDOM.createPortal(
+    /* @__PURE__ */ h(
+      "div",
+      {
+        "data-pick-pop-shade": "",
+        "data-swipe-ignore": "",
+        onPointerDown: stop,
+        onTouchStart: stop,
+        onClick: (e) => {
+          e.stopPropagation();
+          onOutside(e);
+        },
+        style: { position: "fixed", inset: 0, zIndex: 95, background: "rgba(0,0,0,0.12)" }
+      },
+      /* @__PURE__ */ h(
+        "div",
+        {
+          ref: card,
+          "data-pick-pop": "",
+          onClick: stop,
+          style: { position: "fixed", top: 0, left: 0, visibility: "hidden", minWidth: 220, maxWidth: "calc(100vw - 20px)", background: "rgba(44,44,48,0.98)", borderRadius: 13, boxShadow: "0 10px 36px rgba(0,0,0,0.45), 0 1px 3px rgba(0,0,0,0.3)", overflow: "hidden" }
+        },
+        children
+      )
+    ),
+    host
+  );
+}
+function PickRow({ label, shown, kind, open, onToggle, onTyped, picker, first, clearLabel, onClear, refValue, onBlank, wide }) {
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState("");
+  const rowRef = useRef(null);
+  const pillRef = useRef(null);
+  const done = (save) => {
+    if (save) {
+      const v = pickParse(kind, draft, refValue);
+      if (v !== void 0) onTyped(v);
+    }
+    setTyping(false);
+  };
+  const type = () => {
+    setDraft(shown === "None" ? "" : shown);
+    setTyping(true);
+  };
+  return /* @__PURE__ */ h("div", { ref: rowRef, "data-pick-row": label, style: first ? null : { borderTop: "0.5px solid var(--line)" } }, /* @__PURE__ */ h("div", { onClick: (e) => {
+    e.stopPropagation();
+    if (!typing && onBlank) onBlank();
+  }, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 46, padding: "0 12px 0 14px" } }, /* @__PURE__ */ h("span", { "data-pick-label": "", onClick: (e) => {
+    e.stopPropagation();
+    if (!typing) onToggle();
+  }, style: { fontFamily: "var(--body)", fontSize: 16, fontWeight: 500, color: "var(--text)", whiteSpace: "nowrap", cursor: "pointer" } }, label), typing ? /* @__PURE__ */ h(
+    "input",
+    {
+      autoFocus: true,
+      onFocus: (e) => e.target.select(),
+      value: draft,
+      "aria-label": label,
+      onClick: (e) => e.stopPropagation(),
+      onChange: (e) => setDraft(e.target.value),
+      onKeyDown: (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          done(true);
+        } else if (e.key === "Escape") done(false);
+      },
+      onBlur: () => done(true),
+      style: { ...PICK_PILL, cursor: "text", color: "var(--gold)", outline: "none", width: 132, textAlign: "right", boxSizing: "border-box" }
+    }
+  ) : /* @__PURE__ */ h(
+    "button",
+    {
+      ref: pillRef,
+      "aria-label": label + ": " + shown,
+      onClick: (e) => {
+        e.stopPropagation();
+        if (open) type();
+        else onToggle();
+      },
+      style: { ...PICK_PILL, color: open ? "var(--gold)" : shown === "None" ? "var(--dim)" : "var(--text)" }
+    },
+    shown
+  )), open && /* @__PURE__ */ h(PickPop, { anchor: rowRef.current, onOutside: (e) => {
+    const r = pillRef.current && pillRef.current.getBoundingClientRect();
+    const onPill = r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (onBlank) onBlank();
+    if (onPill) type();
+  } }, /* @__PURE__ */ h("div", { "data-picker": label, style: { width: wide ? 320 : void 0, padding: "4px 6px 0" } }, picker, onClear && /* @__PURE__ */ h("div", { style: { display: "flex", justifyContent: "flex-end", padding: "0 10px 10px" } }, /* @__PURE__ */ h("button", { onClick: onClear, style: { background: "none", border: "none", padding: "4px 0", color: "var(--gold)", fontFamily: "var(--body)", fontSize: 15, cursor: "pointer" } }, clearLabel)), !onClear && /* @__PURE__ */ h("div", { style: { height: 6 } }))));
+}
+function PickRows({ v, set, today, open, setOpen, sep, only }) {
+  const H = Array.from({ length: 12 }, (_, i) => String(i + 1));
+  const M5 = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0"));
+  const timeCols = (m) => {
+    const h24 = Math.floor(m / 60) % 24, mm = m % 60;
+    const hi = (h24 + 11) % 12, mi = Math.round(mm / 5) % 12, ap = h24 < 12 ? 0 : 1;
+    const put = (a, b, c) => set("start", ((a + 1) % 12 + (c ? 12 : 0)) * 60 + b * 5);
+    return [
+      { items: H, index: hi, onPick: (i) => put(i, mi, ap), width: 56 },
+      { items: M5, index: mi, onPick: (i) => put(hi, i, ap), width: 56 },
+      { items: ["AM", "PM"], index: ap, onPick: (i) => put(hi, mi, i), width: 60 }
+    ];
+  };
+  const lenCols = (m) => {
+    const h2 = Math.min(8, Math.floor(m / 60)), mi = Math.round(m % 60 / 5) % 12;
+    return [
+      { items: Array.from({ length: 9 }, (_, i) => i + " hr"), index: h2, onPick: (i) => set("len", Math.max(5, i * 60 + mi * 5)), width: 84 },
+      { items: M5.map((x) => +x + " min"), index: mi, onPick: (i) => set("len", Math.max(5, h2 * 60 + i * 5)), width: 92 }
+    ];
+  };
+  const brkItems = Array.from({ length: 25 }, (_, i) => i * 5 + " min");
+  const tog = (k, init) => () => {
+    if (open === k) setOpen(null);
+    else {
+      setOpen(k);
+      if (init) init();
+    }
+  };
+  return /* @__PURE__ */ h(React.Fragment, null, only !== "brks" && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h(
+    PickRow,
+    {
+      onBlank: () => setOpen(null),
+      wide: true,
+      first: !sep,
+      label: "Date",
+      kind: "date",
+      shown: pickDateLabel(v.date),
+      refValue: v.date || today,
+      open: open === "date",
+      onToggle: tog("date", () => {
+        if (!v.date) set("date", String(today).slice(0, 10));
+      }),
+      onTyped: (x) => set("date", x),
+      picker: /* @__PURE__ */ h(PickCalendar, { value: v.date, today, onChange: (x) => set("date", x) }),
+      clearLabel: "No date",
+      onClear: v.date ? () => {
+        set("date", "");
+        setOpen(null);
+      } : null
+    }
+  ), /* @__PURE__ */ h(
+    PickRow,
+    {
+      onBlank: () => setOpen(null),
+      label: "Start time",
+      kind: "time",
+      shown: v.start != null ? pickClock(v.start) : "None",
+      open: open === "start",
+      onToggle: tog("start", () => {
+        if (v.start == null) set("start", 21 * 60);
+      }),
+      onTyped: (x) => set("start", x),
+      picker: v.start != null && /* @__PURE__ */ h(PickWheels, { columns: timeCols(v.start) }),
+      clearLabel: "No start time",
+      onClear: () => {
+        set("start", null);
+        setOpen(null);
+      }
+    }
+  ), /* @__PURE__ */ h(
+    PickRow,
+    {
+      onBlank: () => setOpen(null),
+      label: "Show length",
+      kind: "length",
+      shown: v.len != null ? pickDur(v.len) : "None",
+      open: open === "len",
+      onToggle: tog("len", () => {
+        if (v.len == null) set("len", 180);
+      }),
+      onTyped: (x) => set("len", x),
+      picker: v.len != null && /* @__PURE__ */ h(PickWheels, { columns: lenCols(v.len) }),
+      clearLabel: "No show length",
+      onClear: () => {
+        set("len", null);
+        setOpen(null);
+      }
+    }
+  )), v.brks.map((b, i) => /* @__PURE__ */ h(
+    PickRow,
+    {
+      onBlank: () => setOpen(null),
+      key: "b" + i,
+      first: only === "brks" && !sep && i === 0,
+      label: v.brks.length > 1 ? "Break " + (i + 1) : "Break",
+      kind: "break",
+      shown: b + " min",
+      open: open === "brk" + i,
+      onToggle: tog("brk" + i),
+      onTyped: (x) => set("brk" + i, x),
+      picker: /* @__PURE__ */ h(PickWheels, { columns: [{ items: brkItems, index: Math.min(24, Math.round(b / 5)), onPick: (j) => set("brk" + i, j * 5), width: 110 }] })
+    }
+  )));
+}
+function PickPanel({ anchor, onClose, onBlank, children }) {
+  const wrap = useRef(null);
+  const panel = useRef(null);
+  useLayoutEffect(() => {
+    const w = wrap.current, p = panel.current;
+    if (!w || !p) return;
+    const box = w.getBoundingClientRect();
+    const a = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { bottom: box.top + 120 };
+    const h2 = p.offsetHeight;
+    let top = a.bottom - box.top + 8;
+    if (top + h2 > box.height - 10) top = Math.max(10, box.height - h2 - 10);
+    p.style.top = top + "px";
+    p.style.visibility = "visible";
+  });
+  return /* @__PURE__ */ h("div", { ref: wrap, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), /* @__PURE__ */ h("div", { ref: panel, "data-float-menu": "", "data-pick-panel": "", "data-swipe-ignore": "", onClick: onBlank, style: { ...styles.floatMenu, width: "min(370px, calc(100% - 20px))", left: "50%", transform: "translateX(-50%)", top: 0, visibility: "hidden", maxHeight: "calc(100% - 20px)", overflowY: "auto" } }, children));
+}
+function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelete, onRename, onNotes, onDate, onTimes, onSets, lengthOf }) {
+  const notesDraft = useRef(null);
+  const notesSaved = useRef(show.notes || "");
+  const saveNotes = () => {
+    const t = notesDraft.current;
+    if (t == null || t === notesSaved.current || !onNotes) return;
+    notesSaved.current = t;
+    onNotes(t);
+  };
+  const saveNotesRef = useRef(saveNotes);
+  saveNotesRef.current = saveNotes;
+  useEffect(() => () => saveNotesRef.current(), []);
+  const opt = typeof window !== "undefined" && window.__DEMO_OPTION__ || "";
+  const twoCards = /card2/.test(opt);
+  const comb = (opt.match(/comb([1-5])/) || [])[1] || (/card/.test(opt) ? "" : "5");
+  const oneLine = comb === "5";
+  const centred = true;
+  const withCounts = comb === "2" || comb === "4" || comb === "5";
+  const barHead = comb === "3" || comb === "4" || comb === "5";
+  const [oneForm, setOneForm] = useState(0);
+  const oneRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = oneRef.current;
+    if (!el) return;
+    if (shrink) {
+      let fs = 15;
+      el.style.fontSize = fs + "px";
+      while (el.scrollWidth > el.clientWidth + 0.5 && fs > 10) {
+        fs -= 0.5;
+        el.style.fontSize = fs + "px";
+      }
+      el.dataset.size = String(fs);
+      return;
+    }
+    const w = el.clientWidth;
+    const probes = el.parentNode.querySelectorAll("[data-one-probe]");
+    let pick = oneForms.length - 1;
+    for (let i = 0; i < probes.length; i++) if (probes[i].scrollWidth <= w + 0.5) {
+      pick = i;
+      break;
+    }
+    if (pick !== oneForm) setOneForm(pick);
+  });
+  const [dOff, setDOff] = useState(0);
+  const [dateOver, setDateOverL] = useState(void 0);
+  const setDateOver = (x) => {
+    setDateOverL(x);
+    if (onDate) onDate(x || "");
+  };
+  useEffect(() => {
+    setDateOverL(void 0);
+  }, [show.date]);
+  const [pickOpen, setPickOpen] = useState(null);
+  const past = isPastShow(show, now);
+  const sets = (show.sets || []).filter((x) => x.name !== "Not In Show");
+  const gaRaw = (opt.match(/ga([abcdef])/) || [])[1] || (comb === "5" ? "e" : "");
+  const oneCard = gaRaw === "f";
+  const gaMode = oneCard ? "e" : gaRaw;
+  const three = false;
+  const counts = sets.map((x) => (x.songIds || []).length);
+  const nSets = Math.max(1, sets.length);
+  const brks = sets.slice(0, -1).map((x) => Number.isFinite(Number(x.breakAfterMin)) ? Number(x.breakAfterMin) : 0);
+  const [undo, setUndo] = useState(null);
+  const undoT = useRef(null);
+  const len = show.lengthMin != null ? show.lengthMin : null;
+  const setLen = (v) => onTimes && onTimes({ lengthMin: v == null ? null : v });
+  const brk = brks.length ? brks[0] : 15;
+  const breakSum = brks.reduce((a, b) => a + b, 0);
+  const withBreaks = (bs) => sets.map((x, j) => j < sets.length - 1 ? { ...x, breakAfterMin: bs[j] || 0 } : { ...x, breakAfterMin: 0 });
+  const setBrks = (bs) => onSets && onSets(withBreaks(bs));
+  const setBrk = (v) => setBrks(brks.map(() => v));
+  const setBrkAt = (i, v) => setBrks(brks.map((x, j) => j === i ? v : x));
+  const addSet = () => {
+    if (nSets >= 6 || !onSets) return;
+    onSets([...withBreaks([...brks, 15]), { name: "Set " + (sets.length + 1), songIds: [], breakAfterMin: 0 }]);
+  };
+  const removeSet = (k) => {
+    if (nSets <= 1 || !onSets) return;
+    const before = { sets: sets.map((x) => ({ ...x, songIds: (x.songIds || []).slice() })), label: "Set " + (k + 1) + " removed" };
+    const to = k > 0 ? k - 1 : 1;
+    const moving = sets[k].songIds || [];
+    const next = sets.map((x) => ({ ...x, songIds: (x.songIds || []).slice() }));
+    next[to].songIds = [...next[to].songIds, ...moving];
+    if (next[to].spots && moving.length) next[to].spots = { ...next[to].spots, count: (next[to].spots.count || 0) + moving.length };
+    const b = brks.slice();
+    b.splice(k > 0 ? k - 1 : 0, 1);
+    next.splice(k, 1);
+    onSets(next.map((x, i) => ({ ...x, name: "Set " + (i + 1), breakAfterMin: i < next.length - 1 ? b[i] || 0 : 0 })));
+    setMenu(null);
+    setUndo(before);
+    clearTimeout(undoT.current);
+    undoT.current = setTimeout(() => setUndo(null), 6e3);
+  };
+  const doUndo = () => {
+    if (!undo) return;
+    if (onSets) onSets(undo.sets);
+    setUndo(null);
+  };
+  const changeSets = (n) => {
+    n = Math.max(1, Math.min(6, n));
+    if (n > nSets) addSet();
+    else if (n < nSets) removeSet(nSets - 1);
+  };
+  const start = show.startMin != null ? show.startMin : null;
+  const setStart = (v) => onTimes && onTimes({ startMin: v == null ? null : v });
+  const ouMode = (opt.match(/ou([abc])/) || [])[1] || "";
+  const [split, setSplit] = useState(null);
+  const secsOf = (id) => lengthOf ? lengthOf(id) : null;
+  const noLen = sets.map((x) => (x.songIds || []).filter((id) => secsOf(id) == null).length);
+  const [menu, setMenu] = useState(null);
+  const refs = { start: useRef(null), sets: useRef(null), length: useRef(null), hold: useRef(null), when: useRef(null), slot: useRef(null), del: useRef(null), more: useRef(null) };
+  refs.delete = refs.more;
+  const hm = (m) => Math.floor(m / 60) + ":" + String(Math.round(m) % 60).padStart(2, "0");
+  const clock = (m) => {
+    const h2 = Math.floor(m / 60) % 24, mm = m % 60;
+    return (h2 + 11) % 12 + 1 + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h2 < 12 ? " AM" : " PM");
+  };
+  const times = sets.map((x) => Math.round((x.songIds || []).reduce((a, id) => a + (secsOf(id) || 0), 0) / 60));
+  const music = times.reduce((a, b) => a + b, 0);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const avail = len != null ? len - breakSum : null;
+  const even = avail != null ? Array.from({ length: nSets }, (_, i) => Math.floor(avail / nSets) + (i < avail % nSets ? 1 : 0)) : null;
+  const targets = even;
+  const ou = (have, want) => {
+    const d = have - want;
+    return d === 0 ? "on time" : Math.abs(d) + " min " + (d > 0 ? "over" : "under");
+  };
+  const shownDate = (() => {
+    if (dateOver !== void 0) return dateOver;
+    if (!dOff || !show.date) return show.date;
+    const d = /* @__PURE__ */ new Date(String(show.date).slice(0, 10) + "T12:00:00");
+    d.setDate(d.getDate() + dOff);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  })();
+  const word = showCountdown(shownDate, now);
+  const noFit = /nofit/.test(opt);
+  const shrink = /shrink/.test(opt);
+  const oneForms = /wkday|worst/.test(opt) ? ["Wed 9/30/26 \xB7 10:30 PM \xB7 in 14 days"] : noFit || shrink ? ["Wednesday, September 30, 2026 \xB7 10:30 PM \xB7 in 14 days"] : (() => {
+    const p = showDateParts(shownDate);
+    if (!p) return [["No date", start != null ? clock(start) : ""].filter(Boolean).join(" \xB7 ")];
+    const d = new Date(p.y, p.mo - 1, p.d);
+    const f = (o) => d.toLocaleDateString("en-US", o);
+    const tail = [start != null && !past ? clock(start) : "", word && word !== "Past" ? word : ""].filter(Boolean);
+    return [[f({ weekday: "short" }) + " " + p.mo + "/" + p.d + "/" + String(p.y).slice(2), ...tail].join(" \xB7 ")];
+  })();
+  const dateLine = [formatSetlistDate(shownDate), word].filter(Boolean).join(" \xB7 ");
+  const CR = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 42, padding: "0 14px" };
+  const SEP = { borderTop: "0.5px solid var(--line)" };
+  const CARD = { background: "var(--surface-raised)", borderRadius: 12, overflow: "hidden" };
+  const LBL = { fontFamily: "var(--body)", fontSize: 16, fontWeight: 500, color: "var(--text)", whiteSpace: "nowrap" };
+  const VAL = { display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end", background: "none", border: "none", padding: 0, minWidth: 0, fontFamily: "var(--body)", fontSize: 15, fontWeight: 400, color: "var(--dim)", whiteSpace: "nowrap", cursor: "pointer" };
+  const setRow = (name, val, first, bold) => /* @__PURE__ */ h("div", { key: name, style: { ...CR, ...first ? null : SEP } }, /* @__PURE__ */ h("span", { style: { ...LBL, fontWeight: bold ? 600 : 500 } }, name), /* @__PURE__ */ h("span", { style: { ...VAL, cursor: "default", overflow: "hidden", textOverflow: "ellipsis", fontWeight: bold ? 500 : 400, color: bold ? "var(--text)" : "var(--dim)" } }, val));
+  const listRefs = useRef({});
+  const rowHoldT = useRef(null);
+  const rowHeld = useRef(false);
+  const statusOf = (have, want, nl) => {
+    if (nl) return { t: "+" + nl + " no length", k: "warn" };
+    if (want == null) return null;
+    const d = have - want;
+    return d === 0 ? { t: "on time", k: "ok" } : d > 0 ? { t: d + " min over", k: "warn" } : { t: -d + " min under", k: "dim" };
+  };
+  const dur = (m) => {
+    m = Math.round(m);
+    const h2 = Math.floor(m / 60), r = m % 60;
+    return h2 ? h2 + " hr" + (r ? " " + r + " min" : "") : r + " min";
+  };
+  const hmv = (m) => ouMode === "b" || gaMode ? dur(m) : hm(m);
+  const OVER_RED = "#ff453a";
+  const stColor = (k) => k === "red" ? OVER_RED : k === "warn" ? "var(--needs)" : k === "ok" ? "var(--ready)" : "var(--dim)";
+  const stEl = (st, size) => st && /* @__PURE__ */ h("span", { style: { display: "inline-flex", alignItems: "center", gap: 3, color: stColor(st.k), whiteSpace: "nowrap", fontSize: size } }, (st.k === "warn" || st.k === "red") && /* @__PURE__ */ h(Icon, { name: "alertTriangle", size: Math.round((size || 15) - 2), color: stColor(st.k) }), st.t);
+  const rowShell = (key, first, children, tall) => /* @__PURE__ */ h(
+    "button",
+    {
+      key,
+      ref: (el) => {
+        listRefs.current[key] = el;
+      },
+      "data-list-row": key,
+      onClick: () => {
+        if (rowHeld.current) {
+          rowHeld.current = false;
+          return;
+        }
+        if (!/^set\d+$/.test(key)) setMenu(key);
+      },
+      onPointerDown: /^set\d+$/.test(key) ? () => {
+        rowHeld.current = false;
+        clearTimeout(rowHoldT.current);
+        rowHoldT.current = setTimeout(() => {
+          rowHeld.current = true;
+          setMenu("hold" + key);
+        }, 480);
+      } : void 0,
+      onPointerUp: () => clearTimeout(rowHoldT.current),
+      onPointerLeave: () => clearTimeout(rowHoldT.current),
+      onPointerCancel: () => clearTimeout(rowHoldT.current),
+      onContextMenu: /^set\d+$/.test(key) ? (e) => {
+        e.preventDefault();
+        clearTimeout(rowHoldT.current);
+        setMenu("hold" + key);
+      } : void 0,
+      style: { ...CR, ...first ? null : SEP, ...tall ? { flexDirection: "column", alignItems: "stretch", justifyContent: "center", gap: 0, padding: "9px 14px" } : null, width: "100%", background: "none", border: "none", borderTop: first ? "none" : SEP.borderTop, cursor: /^set\d+$/.test(key) ? "default" : "pointer", textAlign: "left", color: "inherit" }
+    },
+    children
+  );
+  const gaRow = (name, key, first, bold, goal, actual, n, st) => {
+    const SM = { fontFamily: "var(--body)", fontSize: 13, lineHeight: 1.35, color: "var(--dim)", whiteSpace: "nowrap" };
+    const nm = /* @__PURE__ */ h("span", { style: { ...LBL, fontWeight: bold ? 600 : 500, lineHeight: 1.25 } }, name);
+    const goalT = goal != null ? dur(goal) : dur(actual);
+    const goalEl = /* @__PURE__ */ h("span", { style: { ...VAL, fontWeight: bold ? 500 : 400, color: bold ? "var(--text)" : "var(--dim)" } }, goalT);
+    const songs = withCounts ? n + " songs" : "";
+    const act = goal != null ? dur(actual) : "";
+    const parts = (xs) => xs.filter(Boolean).reduce((a, x, i) => [...a, i ? " \xB7 " : "", x], []);
+    const top = (right) => /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 } }, nm, /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, right, key === "total" ? UD : null));
+    if (gaMode === "a") return rowShell(key, first, /* @__PURE__ */ h(React.Fragment, null, top(goalEl), /* @__PURE__ */ h("span", { style: { ...SM, marginTop: 2 }, "data-row-sub": "" }, parts([songs, act, stEl(st, 13)]))), true);
+    if (gaMode === "b") {
+      const frac = goal ? Math.min(1, actual / goal) : 0;
+      const col = st && st.k === "warn" && !(noLen.length && /\+/.test(st.t)) ? "var(--needs)" : st && /no length/.test(st.t) ? "var(--old)" : "var(--gold)";
+      return rowShell(key, first, /* @__PURE__ */ h(React.Fragment, null, top(goalEl), goal != null && /* @__PURE__ */ h("span", { style: { display: "block", height: 4, borderRadius: 2, background: "var(--line)", overflow: "hidden", marginTop: 7 }, "data-row-bar": "" }, /* @__PURE__ */ h("span", { style: { display: "block", height: "100%", width: frac * 100 + "%", background: col, borderRadius: 2 } })), /* @__PURE__ */ h("span", { style: { ...SM, marginTop: 5 }, "data-row-sub": "" }, parts([songs, act, stEl(st, 13)]))), true);
+    }
+    if (gaMode === "c") return rowShell(key, first, /* @__PURE__ */ h(React.Fragment, null, top(/* @__PURE__ */ h("span", { style: { ...VAL, color: "var(--dim)" } }, goal != null ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { color: "var(--text)", fontWeight: bold ? 500 : 400 } }, dur(actual)), " of " + dur(goal)) : goalEl)), /* @__PURE__ */ h("span", { style: { ...SM, marginTop: 2 }, "data-row-sub": "" }, parts([songs, stEl(st, 13)]))), true);
+    return rowShell(key, first, /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 } }, /* @__PURE__ */ h("span", { style: { display: "flex", flexDirection: "column", alignItems: "flex-start" } }, nm, songs && /* @__PURE__ */ h("span", { style: SM }, songs)), /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { display: "flex", flexDirection: "column", alignItems: "flex-end" } }, goalEl, (act || st) && /* @__PURE__ */ h("span", { style: SM, "data-row-sub": "" }, parts([act, stEl(st, 13)]))), key === "total" ? UD : null)), true);
+  };
+  const listRow = (name, val, key, first, bold, st) => /* @__PURE__ */ h(
+    "button",
+    {
+      key,
+      ref: (el) => {
+        listRefs.current[key] = el;
+      },
+      "data-list-row": key,
+      onClick: () => {
+        if (rowHeld.current) {
+          rowHeld.current = false;
+          return;
+        }
+        if (!/^set\d+$/.test(key)) setMenu(key);
+      },
+      onPointerDown: /^set\d+$/.test(key) ? () => {
+        rowHeld.current = false;
+        clearTimeout(rowHoldT.current);
+        rowHoldT.current = setTimeout(() => {
+          rowHeld.current = true;
+          setMenu("hold" + key);
+        }, 480);
+      } : void 0,
+      onPointerUp: () => clearTimeout(rowHoldT.current),
+      onPointerLeave: () => clearTimeout(rowHoldT.current),
+      onPointerCancel: () => clearTimeout(rowHoldT.current),
+      onContextMenu: /^set\d+$/.test(key) ? (e) => {
+        e.preventDefault();
+        clearTimeout(rowHoldT.current);
+        setMenu("hold" + key);
+      } : void 0,
+      style: { ...CR, ...first ? null : SEP, width: "100%", background: "none", border: "none", borderTop: first ? "none" : SEP.borderTop, cursor: "pointer", textAlign: "left" }
+    },
+    ouMode === "c" && st ? /* @__PURE__ */ h("span", { style: { display: "flex", flexDirection: "column", alignItems: "flex-start", padding: "6px 0", minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...LBL, fontWeight: bold ? 600 : 500, lineHeight: 1.2 } }, name), /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 13, lineHeight: 1.3 }, "data-row-status": "" }, stEl(st, 13))) : /* @__PURE__ */ h("span", { style: { ...LBL, fontWeight: bold ? 600 : 500 } }, name),
+    /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...VAL, cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", fontWeight: bold ? 500 : 400, color: bold && ouMode !== "a" ? "var(--text)" : "var(--dim)" } }, val, ouMode === "a" && st ? /* @__PURE__ */ h(React.Fragment, null, " \xB7 ", stEl(st)) : null), !/^set\d+$/.test(key) && /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" }))
+  );
+  const line = (name, value, key, first) => /* @__PURE__ */ h("div", { ref: key ? refs[key] : null, style: { ...CR, ...first ? null : SEP }, "data-info-line": key || name }, /* @__PURE__ */ h("span", { style: LBL }, name), /* @__PURE__ */ h("button", { style: VAL, onClick: key ? () => setMenu(key) : void 0 }, value));
+  const UD = /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" });
+  const date = line("Date", /* @__PURE__ */ h("span", null, dateLine), null, true);
+  const startL = line("Start time", start != null && !past ? /* @__PURE__ */ h("span", null, clock(start)) : null, "start");
+  const setsL = (first) => line("Sets", /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", null, nSets + (nSets > 1 ? " \xB7 " + (brks.every((b) => b === brk) ? brk + " min break" + (nSets > 2 ? "s" : "") : "breaks " + brks.join("/") + " min") : "")), UD), "sets", first);
+  const lenL = line("Length", len != null ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { fontSize: 13 } }, hm(avail) + " of music"), /* @__PURE__ */ h("span", null, hm(len)), UD) : null, "length");
+  const defL = /* @__PURE__ */ h("div", { style: { ...CR, ...SEP } }, /* @__PURE__ */ h("span", { style: LBL }, "Default"), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": isDefault, "aria-label": "Default show for the band", onClick: () => {
+    if (!isDefault) onSetDefault();
+  }, style: { background: "none", border: "none", padding: 0, display: "flex", alignItems: "center", cursor: "pointer" } }, /* @__PURE__ */ h("span", { style: { position: "relative", width: 44, height: 26, borderRadius: 13, flexShrink: 0, transition: "background 0.15s", background: isDefault ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { position: "absolute", top: 3, left: 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "transform 0.15s", transform: isDefault ? "translateX(18px)" : "none" } }))));
+  const holdT = useRef(null);
+  const held = useRef(false);
+  const holdOn = () => {
+    held.current = false;
+    clearTimeout(holdT.current);
+    holdT.current = setTimeout(() => {
+      held.current = true;
+      setMenu("hold");
+    }, 480);
+  };
+  const shownName = show.venue || show.name || "Untitled";
+  const [editName, setEditName] = useState(null);
+  const nameInput = useRef(null);
+  useLayoutEffect(() => {
+    if (editName !== null && nameInput.current && document.activeElement !== nameInput.current) {
+      nameInput.current.focus();
+      nameInput.current.select();
+    }
+  }, [editName !== null]);
+  const commitName = () => {
+    if (editName === null) return;
+    const v = editName.trim();
+    setEditName(null);
+    if (v && v !== shownName && onRename) onRename(v);
+  };
+  const holdOff = () => clearTimeout(holdT.current);
+  const stepBtn = { ...styles.wsStep, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" };
+  const stepper = (label, value, dec, inc) => ({ node: /* @__PURE__ */ h("div", { style: { display: "flex", alignItems: "center", gap: 6, padding: "8px 10px 8px 16px" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0, fontSize: 16, fontFamily: "var(--body)", color: "var(--text)", whiteSpace: "nowrap" } }, label), /* @__PURE__ */ h("button", { style: stepBtn, onClick: dec, "aria-label": "Less " + label }, "\u2212"), /* @__PURE__ */ h("span", { style: { minWidth: 44, textAlign: "center", fontFamily: "var(--mono)", fontSize: 16.5, fontWeight: 600, color: "var(--text)" } }, value), /* @__PURE__ */ h("button", { style: stepBtn, onClick: inc, "aria-label": "More " + label }, "+")) });
+  const moveSplit = (i, d) => {
+    const t = (targets || []).slice();
+    const j = i === t.length - 1 ? i - 1 : t.length - 1;
+    if (j < 0 || t[i] + d < 5 || t[j] - d < 5) return;
+    t[i] += d;
+    t[j] -= d;
+    setSplit(t);
+  };
+  const setIdx = menu && /^set\d+$/.test(menu) ? Number(menu.slice(3)) : -1;
+  const menuItems = setIdx >= 0 ? null : menu && /^holdset\d+$/.test(menu) ? (() => {
+    const k = Number(menu.slice(7));
+    return [
+      { note: (counts[k] || 0) + " songs move to Set " + (k > 0 ? k : 2) },
+      { label: "Remove Set " + (k + 1), icon: "trash", danger: true, onClick: () => removeSet(k) }
+    ];
+  })() : menu && /^break\d+$/.test(menu) ? (() => {
+    const bi = Number(menu.slice(5)), b = brks[bi] || 0;
+    return [stepper("Break (min)", b, () => {
+      setBrkAt(bi, Math.max(0, b - 5));
+      setSplit(null);
+    }, () => {
+      setBrkAt(bi, Math.min(120, b + 5));
+      setSplit(null);
+    })];
+  })() : menu === "total" ? [
+    stepper("Show length", len != null ? hmv(len) : "\u2013", () => {
+      setLen(Math.max(15, (len || 180) - 15));
+      setSplit(null);
+    }, () => {
+      setLen((len || 165) + 15);
+      setSplit(null);
+    }),
+    ...len != null ? [{ note: hmv(avail) + " of music after " + breakSum + " min of breaks" }] : [],
+    ...gaMode && noLen.some(Boolean) ? [{ note: stEl({ t: noLen.map((x, i) => x ? x + " in Set " + (i + 1) : "").filter(Boolean).join(", ") + " with no length", k: "warn" }, 13) }] : [],
+    { label: "No show length", onClick: () => {
+      setLen(null);
+      setSplit(null);
+      setMenu(null);
+    } }
+  ] : menu === "slot" ? [
+    stepper("Show length", len != null ? dur(len) : "\u2013", () => {
+      setLen(Math.max(15, (len || 180) - 15));
+      setSplit(null);
+    }, () => {
+      setLen((len || 165) + 15);
+      setSplit(null);
+    }),
+    ...brks.map((b, bi) => stepper(brks.length > 1 ? "Break " + (bi + 1) + " (min)" : "Break (min)", b, () => setBrkAt(bi, Math.max(0, b - 5)), () => setBrkAt(bi, Math.min(120, b + 5)))),
+    { label: "No show length", onClick: () => {
+      setLen(null);
+      setSplit(null);
+      setMenu(null);
+    } }
+  ] : menu === "when" && gaMode !== "e" ? [
+    stepper("Date", formatSetlistDate(shownDate).replace(/\/\d+$/, ""), () => setDOff(dOff - 1), () => setDOff(dOff + 1)),
+    stepper("Start time", start != null ? clock(start) : "\u2013", () => setStart(start != null ? start - 15 : 20 * 60), () => setStart(start != null ? start + 15 : 20 * 60)),
+    ...gaMode === "e" ? [
+      stepper("Show length", len != null ? dur(len) : "\u2013", () => {
+        setLen(Math.max(15, (len || 180) - 15));
+        setSplit(null);
+      }, () => {
+        setLen((len || 165) + 15);
+        setSplit(null);
+      }),
+      ...brks.map((b, bi) => stepper(brks.length > 1 ? "Break " + (bi + 1) + " (min)" : "Break (min)", b, () => setBrkAt(bi, Math.max(0, b - 5)), () => setBrkAt(bi, Math.min(120, b + 5)))),
+      ...len != null ? [{ label: "No show length", onClick: () => {
+        setLen(null);
+        setSplit(null);
+        setMenu(null);
+      } }] : []
+    ] : [],
+    { label: "No start time", onClick: () => {
+      setStart(null);
+      setMenu(null);
+    } }
+  ] : menu === "start" ? [
+    stepper("Start time", start != null ? clock(start) : "\u2013", () => setStart(start != null ? start - 15 : 20 * 60), () => setStart(start != null ? start + 15 : 20 * 60)),
+    { label: "No start time", onClick: () => {
+      setStart(null);
+      setMenu(null);
+    } }
+  ] : menu === "sets" ? [
+    stepper("Sets", nSets, () => changeSets(nSets - 1), () => changeSets(nSets + 1)),
+    stepper("Break (min)", brk, () => {
+      setBrk(Math.max(0, brk - 5));
+      setSplit(null);
+    }, () => {
+      setBrk(Math.min(120, brk + 5));
+      setSplit(null);
+    })
+  ] : menu === "length" ? [
+    stepper("Show length", len != null ? hm(len) : "\u2013", () => {
+      setLen(Math.max(15, (len || 180) - 15));
+      setSplit(null);
+    }, () => {
+      setLen((len || 165) + 15);
+      setSplit(null);
+    }),
+    { label: "No show length", onClick: () => {
+      setLen(null);
+      setSplit(null);
+      setMenu(null);
+    } }
+  ] : menu === "more" ? [
+    // C61 (Alex, 2026-12-19): Default lives here, like iOS's Pin / Favorite items. Not the default: "Make Default"
+    // with an outline star. The default: "Default Show" with a filled accent star (the band always has one default,
+    // so it changes by making another show the default). The shows list keeps its star on the default row.
+    isDefault ? { label: "Default Show", sub: "Every phone opens on this show", icon: "starFilled", iconColor: "var(--gold)", onClick: () => setMenu(null) } : { label: "Make Default", sub: "Every phone opens on this show", icon: "star", onClick: () => {
+      setMenu(null);
+      onSetDefault();
+    } },
+    { label: "Duplicate Show", icon: "copy", onClick: () => {
+      setMenu(null);
+      onDuplicate();
+    } },
+    { label: "Delete Show", icon: "trash", danger: true, onClick: () => setMenu("delete") }
+  ] : menu === "delete" ? [
+    { note: "It stays in Recently deleted for 30 days." },
+    { label: "Delete Show", icon: "trash", danger: true, onClick: () => {
+      setMenu(null);
+      onDelete();
+    } }
+  ] : menu === "hold" ? [
+    { label: "Duplicate show", icon: "copy", onClick: () => {
+      setMenu(null);
+      onDuplicate();
+    } },
+    { label: "Delete show", icon: "trash", danger: true, onClick: () => {
+      setMenu(null);
+      onDelete();
+    } }
+  ] : null;
+  const hp = showDateParts(shownDate);
+  const nameEl = (big) => /* @__PURE__ */ h(
+    "div",
+    {
+      ref: refs.hold,
+      style: { fontFamily: "var(--display)", fontWeight: 700, fontSize: big ? 24 : 20.5, textAlign: big && centred ? "center" : void 0, color: "var(--text)", lineHeight: 1.24, overflowWrap: "break-word", paddingTop: 2, cursor: "pointer", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" },
+      onPointerDown: holdOn,
+      onPointerUp: holdOff,
+      onPointerLeave: holdOff,
+      onPointerCancel: holdOff,
+      onClick: () => {
+        if (held.current) {
+          held.current = false;
+          return;
+        }
+        setEditName(shownName);
+      },
+      onContextMenu: (e) => {
+        e.preventDefault();
+        holdOff();
+        held.current = true;
+        setMenu("hold");
+      },
+      role: "button",
+      "aria-label": "Show name"
+    },
+    shownName
+  );
+  const nameField = (big) => /* @__PURE__ */ h(
+    "input",
+    {
+      ref: nameInput,
+      value: editName,
+      "aria-label": "Show name",
+      "data-name-edit": "",
+      onChange: (e) => setEditName(e.target.value),
+      onBlur: commitName,
+      onKeyDown: (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          setEditName(null);
+        }
+      },
+      enterKeyHint: "done",
+      autoCapitalize: "words",
+      autoCorrect: "off",
+      spellCheck: false,
+      style: { display: "block", width: "100%", boxSizing: "border-box", fontFamily: "var(--display)", fontWeight: 700, fontSize: big ? 24 : 20.5, textAlign: big && centred ? "center" : "left", color: "var(--text)", lineHeight: 1.24, paddingTop: 2, background: "none", border: "none", outline: "none", margin: 0, padding: "2px 0 0", caretColor: "var(--gold)" }
+    }
+  );
+  return /* @__PURE__ */ h("div", { "data-show-info": "", style: gaMode === "e" ? { position: "relative" } : void 0 }, barHead && gaMode === "e" && // C59 (Alex, 2026-12-19, firm): a ⋯ at the sheet's top right opens Duplicate Show / Delete Show
+  // (the one place a ⋯ is used; holding the name still works)
+  /* @__PURE__ */ h(
+    "button",
+    {
+      ref: refs.more,
+      onClick: () => setMenu("more"),
+      "aria-label": "More",
+      "data-sheet-more": "",
+      style: { position: "absolute", top: -2, right: 0, zIndex: 1, background: "none", border: "none", padding: 4, cursor: "pointer", display: "flex" }
+    },
+    /* @__PURE__ */ h(Icon, { name: "moreHorizontal", size: 24, color: "var(--gold)" })
+  ), barHead ? (
+    // C31 (Alex: "whatever you think would make this feel more Apple"): like Calendar's event view,
+    // the name as the title (24, under the 28 that turns Oswald), then the date and time in plain grey
+    // under it, and "in N days" on its own line. Tapping the grey lines edits Date and Start time.
+    /* @__PURE__ */ h("div", { "data-sheet-head": "", style: gaMode === "e" ? { padding: "0 32px" } : void 0 }, editName !== null ? nameField(true) : nameEl(true), /* @__PURE__ */ h(
+      "button",
+      {
+        ref: refs.when,
+        onClick: () => setMenu("when"),
+        "aria-label": gaMode === "e" ? "Date, start time, show length and break" : "Date and start time",
+        style: {
+          display: "block",
+          ...oneLine ? { width: "100%", position: "relative" } : null,
+          background: "none",
+          border: "none",
+          padding: "4px 0 2px",
+          margin: 0,
+          textAlign: centred ? "center" : "left",
+          ...centred ? { width: "100%" } : null,
+          cursor: "pointer",
+          fontFamily: "var(--body)",
+          fontSize: 15,
+          lineHeight: 1.35,
+          color: gaMode === "e" ? "var(--gold)" : "var(--dim)"
+          /* C54: accent = tap cue */
+        }
+      },
+      oneLine ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { ref: oneRef, style: { display: "block", whiteSpace: noFit ? "normal" : "nowrap", overflow: noFit ? "visible" : "hidden" }, "data-one-line": "", "data-form": oneForm }, oneForms[oneForm]), oneForms.map((f) => /* @__PURE__ */ h("span", { key: f, "data-one-probe": "", "aria-hidden": "true", style: { position: "absolute", visibility: "hidden", whiteSpace: "nowrap", left: 0, top: 0 } }, f))) : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { display: "block" } }, [shownDate ? (/* @__PURE__ */ new Date(String(shownDate).slice(0, 10) + "T12:00:00")).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }) : "No date", start != null && !past ? clock(start) : ""].filter(Boolean).join(" \xB7 ")), word && /* @__PURE__ */ h("span", { style: { display: "block" } }, word)),
+      gaMode === "e" && (len != null || brks.length > 0) && // C47/C48: the client's numbers under the date line. C50 (Alex, 2026-12-19, firm): the date line and this
+      // caption are ONE tap target; one pop-up has Date, Start time, Show length and Break.
+      // 2+ breaks: "2 × 15 min breaks" when they're the same, else "breaks 15 + 20 min".
+      /* @__PURE__ */ h("span", { "data-slot-line": "", style: { display: "block", fontSize: 13, lineHeight: 1.35, paddingTop: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, [len != null ? dur(len) : "", !brks.length ? "" : brks.length === 1 ? brks[0] + " min break" : brks.every((b) => b === brks[0]) ? brks.length + " \xD7 " + brks[0] + " min breaks" : "breaks " + brks.join(" + ") + " min"].filter(Boolean).join(" \xB7 "))
+    ))
+  ) : editName !== null ? nameField(false) : nameEl(), barHead && gaMode !== "e" && /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 10 } }, React.cloneElement(defL, { style: { ...CR } })), comb && gaMode === "e" ? (() => {
+    const nl = noLen.reduce((a, b) => a + b, 0);
+    const goal = len != null ? avail : null;
+    const over = goal != null && music > goal;
+    const frac = goal ? Math.min(1, music / goal) : 0;
+    const d = goal != null ? music - goal : 0;
+    const SM = { fontFamily: "var(--body)", fontSize: 13, lineHeight: 1.35, color: "var(--dim)", whiteSpace: "nowrap" };
+    const addRow = nSets < 6 && /* @__PURE__ */ h("button", { onClick: addSet, "data-add-set": "", style: { ...CR, ...SEP, width: "100%", background: "none", border: "none", borderTop: SEP.borderTop, justifyContent: "flex-start", gap: 8, cursor: "pointer", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500 } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" }), "Add set");
+    if (oneCard) return (
+      // 8B: one card. Top: "2 hr 33 min of 2 hr 45 min" and the over/under on one line, the bar, then
+      // the song count (and "+2 with no length" in orange). Tap the top for the show length menu.
+      /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 10 }, "data-show-rows": "", "data-show-list": "" }, /* @__PURE__ */ h(
+        "button",
+        {
+          ref: (el) => {
+            listRefs.current.total = el;
+          },
+          "data-list-row": "total",
+          "data-show-summary": "",
+          onClick: () => setMenu("total"),
+          style: { display: "block", width: "100%", padding: "11px 14px 10px", background: "none", border: "none", textAlign: "left", cursor: "pointer", color: "inherit" }
+        },
+        /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 } }, /* @__PURE__ */ h("span", { style: { whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } }, /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 17, fontWeight: 600, color: "var(--text)" } }, dur(music)), goal != null && /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 15, color: "var(--dim)" } }, " of " + dur(goal))), /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, fontFamily: "var(--body)", fontSize: 15 } }, goal != null && !past && total > 0 && (d > 0 ? stEl({ t: d + " min over", k: "red" }, 15) : /* @__PURE__ */ h("span", { style: { color: "var(--dim)", whiteSpace: "nowrap" } }, d === 0 ? "on time" : -d + " min under")), UD)),
+        goal != null && /* @__PURE__ */ h("span", { style: { display: "block", height: 5, borderRadius: 3, background: "var(--line)", overflow: "hidden", marginTop: 8 }, "data-row-bar": "" }, /* @__PURE__ */ h("span", { style: { display: "block", height: "100%", width: frac * 100 + "%", background: over ? OVER_RED : "var(--gold)", borderRadius: 3 } })),
+        /* @__PURE__ */ h("span", { style: { ...SM, display: "flex", flexWrap: "wrap", columnGap: 8, marginTop: 6 }, "data-row-sub": "" }, /* @__PURE__ */ h("span", null, total + " songs"), !past && nl > 0 && stEl({ t: "+" + nl + " with no length", k: "warn" }, 13))
+      ), Array.from({ length: nSets }, (_, i) => /* @__PURE__ */ h(React.Fragment, { key: i }, listRow("Set " + (i + 1), [withCounts ? (counts[i] || 0) + " songs" : "", dur(times[i] || 0)].filter(Boolean).join(" \xB7 "), "set" + i, false))), addRow)
+    );
+    return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h(
+      "div",
+      {
+        "data-show-summary": "",
+        style: { ...CARD, display: "block", width: "100%", marginTop: 8, padding: "12px 14px 12px", border: "none", textAlign: "left", color: "inherit", boxSizing: "border-box" }
+      },
+      /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 } }, /* @__PURE__ */ h("span", { style: { whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } }, /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 22, fontWeight: 600, color: "var(--text)" } }, dur(music)), goal != null && /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 15, color: "var(--dim)" } }, " of " + dur(goal))), /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0 } }, /* @__PURE__ */ h("span", { style: { ...SM, fontSize: 15 } }, total + " songs"))),
+      goal != null && /* @__PURE__ */ h("span", { style: { display: "block", height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden", marginTop: 9 }, "data-row-bar": "" }, /* @__PURE__ */ h("span", { style: { display: "block", height: "100%", width: frac * 100 + "%", background: over ? OVER_RED : "var(--gold)", borderRadius: 3 } })),
+      !past && total > 0 && (goal != null || nl > 0) && /* @__PURE__ */ h("span", { style: { ...SM, display: "flex", flexWrap: "wrap", columnGap: 8, marginTop: 7 }, "data-row-sub": "" }, goal != null && (d > 0 ? stEl({ t: d + " min over", k: "red" }, 13) : /* @__PURE__ */ h("span", null, d === 0 ? "On time" : -d + " min under")), nl > 0 && stEl({ t: "+" + nl + " with no length", k: "warn" }, 13))
+    ), /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 8 }, "data-show-rows": "", "data-show-list": "" }, Array.from({ length: nSets }, (_, i) => /* @__PURE__ */ h(React.Fragment, { key: i }, listRow("Set " + (i + 1), [withCounts ? (counts[i] || 0) + " songs" : "", dur(times[i] || 0)].filter(Boolean).join(" \xB7 "), "set" + i, i === 0))), nSets < 6 && /* @__PURE__ */ h("button", { onClick: addSet, "data-add-set": "", style: { ...CR, ...SEP, width: "100%", background: "none", border: "none", borderTop: SEP.borderTop, justifyContent: "flex-start", gap: 8, cursor: "pointer", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500 } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" }), "Add set")));
+  })() : comb ? /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 10 }, "data-show-rows": "", "data-show-list": "" }, Array.from({ length: nSets }, (_, i) => {
+    const n = counts[i] || 0, t = times[i] || 0;
+    if (gaMode) {
+      return /* @__PURE__ */ h(React.Fragment, { key: i }, i > 0 && listRow("Break", (brks[i - 1] || 0) + " min", "break" + (i - 1), false), listRow("Set " + (i + 1), [withCounts ? n + " songs" : "", dur(t)].filter(Boolean).join(" \xB7 "), "set" + i, i === 0));
+    }
+    const st = ouMode && !past && n ? statusOf(t, targets ? targets[i] : null, noLen[i] || 0) : null;
+    const v = ouMode ? [withCounts ? n + " songs" : "", hmv(t)].filter(Boolean).join(" \xB7 ") : [withCounts ? n + " songs" : "", hm(t), !past && targets && n ? ou(t, targets[i]) : ""].filter(Boolean).join(" \xB7 ");
+    return /* @__PURE__ */ h(React.Fragment, { key: i }, i > 0 && listRow("Break", (brks[i - 1] || 0) + " min", "break" + (i - 1), false), listRow("Set " + (i + 1), v, "set" + i, i === 0, false, st));
+  }), nSets < 6 && /* @__PURE__ */ h("button", { onClick: addSet, "data-add-set": "", style: { ...CR, ...SEP, width: "100%", background: "none", border: "none", borderTop: SEP.borderTop, justifyContent: "flex-start", gap: 8, cursor: "pointer", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500 } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" }), "Add set"), gaMode ? gaRow("Total", "total", false, true, len != null ? avail : null, music, total, !past && total ? statusOf(music, len != null ? avail : null, noLen.reduce((a, b) => a + b, 0)) : null) : ouMode ? listRow("Total", [withCounts ? total + " songs" : "", hmv(music)].filter(Boolean).join(" \xB7 "), "total", false, true, !past && total ? statusOf(music, len != null ? avail : null, noLen.reduce((a, b) => a + b, 0)) : null) : listRow("Total", [withCounts ? total + " songs" : "", hm(music), len != null && !past && total ? ou(music, avail) : ""].filter(Boolean).join(" \xB7 "), "total", false, true)) : /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 10 }, "data-show-rows": "" }, Array.from({ length: nSets }, (_, i) => {
+    const n = counts[i] || 0, t = times[i] || 0;
+    const v = [n + " songs", hm(t), !past && targets && n ? ou(t, targets[i]) : ""].filter(Boolean).join(" \xB7 ");
+    return setRow("Set " + (i + 1), v, i === 0);
+  }), setRow("Total", [total + " songs", hm(music), !past && len != null ? ou(music, avail) : ""].filter(Boolean).join(" \xB7 "), false, true)), comb && ouMode === "b" && !past && (() => {
+    const lines = [];
+    for (let i = 0; i < nSets; i++) {
+      const n = counts[i] || 0;
+      const st = n ? statusOf(times[i] || 0, targets ? targets[i] : null, noLen[i] || 0) : null;
+      if (st) lines.push({ k: st.k, t: "Set " + (i + 1) + ": " + st.t });
+    }
+    const tst = total ? statusOf(music, len != null ? avail : null, noLen.reduce((a, b) => a + b, 0)) : null;
+    if (tst) lines.push({ k: tst.k, t: "Total: " + tst.t });
+    return lines.length ? /* @__PURE__ */ h("div", { style: { margin: "7px 16px 0", fontFamily: "var(--body)", fontSize: 13, lineHeight: 1.4 }, "data-show-footer": "" }, lines.map((l) => /* @__PURE__ */ h("div", { key: l.t, style: { color: l.k === "warn" ? "var(--needs)" : "var(--dim)" } }, l.t))) : null;
+  })(), comb && undo && /* @__PURE__ */ h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", margin: "8px 4px 0", fontFamily: "var(--body)", fontSize: 14, color: "var(--dim)" }, "data-set-undo": "" }, /* @__PURE__ */ h("span", null, undo.label), /* @__PURE__ */ h("button", { onClick: doUndo, style: { background: "none", border: "none", color: "var(--gold)", fontFamily: "var(--body)", fontSize: 15, fontWeight: 600, cursor: "pointer", padding: "4px 6px" } }, "Undo")), barHead ? null : comb ? /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 20 } }, date, startL, defL) : twoCards ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 20 } }, date, startL), /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 20 } }, setsL(true), lenL, defL)) : /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 20 } }, date, startL, setsL(false), lenL, defL), /* @__PURE__ */ h("div", { style: { fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", margin: gaMode === "e" ? "12px 0 6px 14px" : "20px 0 6px 14px" } }, "Notes"), /* @__PURE__ */ h("div", { style: CARD }, /* @__PURE__ */ h("textarea", { "aria-label": "Notes", rows: 1, defaultValue: show.notes || "", ref: (t) => {
+    if (t && !t.dataset.sized) {
+      t.dataset.sized = "1";
+      requestAnimationFrame(() => {
+        t.style.height = "auto";
+        t.style.height = t.scrollHeight + "px";
+      });
+    }
+  }, onInput: (e) => {
+    const t = e.currentTarget;
+    t.style.height = "auto";
+    t.style.height = t.scrollHeight + "px";
+  }, onChange: (e) => {
+    notesDraft.current = e.target.value;
+  }, onBlur: saveNotes, style: { width: "100%", display: "block", background: "transparent", border: "none", borderRadius: 0, padding: "11px 14px", color: "var(--text)", fontSize: 16, lineHeight: 1.25, resize: "none", overflow: "hidden", minHeight: 42, fontFamily: "var(--body)", boxSizing: "border-box" } })), menu === "when" && gaMode === "e" && // C55: Date, Start time, Show length and Break with inline pickers (calendar, wheels), or typed
+  /* @__PURE__ */ h(PickPanel, { anchor: refs.when.current, onClose: () => {
+    setMenu(null);
+    setPickOpen(null);
+  }, onBlank: () => setPickOpen(null) }, /* @__PURE__ */ h(
+    PickRows,
+    {
+      v: { date: shownDate || "", start, len, brks },
+      today: pickYmd(new Date(now || Date.now())),
+      open: pickOpen,
+      setOpen: setPickOpen,
+      set: (k, x) => {
+        if (k === "date") setDateOver(x);
+        else if (k === "start") setStart(x);
+        else if (k === "len") {
+          setLen(x);
+          setSplit(null);
+        } else setBrkAt(Number(k.slice(3)), x);
+      }
+    }
+  )), menuItems && /* @__PURE__ */ h("div", { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h(FloatMenu, { anchor: (refs[menu] || {}).current || listRefs.current[String(menu).replace(/^hold(?=set)/, "")], items: menuItems, lift: true, onClose: () => setMenu(null) })));
+}
+function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onRename, onNotes, onDate, onTimes, onSets, showTimes, lengthOf, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
   const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const { upcoming, past } = splitShows(setlists, now);
-  const [pastOpen, setPastOpen] = useState(() => past.some((s) => s.id === activeId));
+  const [pastOpen, setPastOpen] = useState(false);
   const [openRow, setOpenRow] = useState(null);
   const songCount = (s) => (s.sets || []).reduce((n, x) => n + (x.songIds || []).length, 0);
   const closeTap = (e) => {
@@ -5854,11 +6973,11 @@ function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onP
         },
         /* @__PURE__ */ h(Icon, { name: isDefault ? "starFilled" : "star", size: 15, color: isDefault ? "var(--gold)" : "var(--dim)" })
       ),
-      /* @__PURE__ */ h("button", { style: styles.slSwitchRowMain, onClick: () => onPick(s.id) }, /* @__PURE__ */ h("div", { style: styles.slSwitchName }, s.venue || s.name || "Untitled"), /* @__PURE__ */ h("div", { style: styles.slSwitchSub }, sub)),
-      isCur && /* @__PURE__ */ h("button", { style: styles.slSwitchEdit, onClick: onEditCurrent }, "Edit \u203A")
+      /* @__PURE__ */ h("button", { style: styles.slSwitchRowMain, onClick: () => onPick(s.id) }, /* @__PURE__ */ h("div", { style: styles.slSwitchName }, s.venue || s.name || "Untitled"), /* @__PURE__ */ h("div", { style: styles.slSwitchSub }, sub))
     );
   };
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, /* @__PURE__ */ h("div", { style: styles.slSheetHead }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
+  const active = setlists.find((x) => x.id === activeId) || null;
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, active && /* @__PURE__ */ h(ShowInfoDemo, { key: active.id, show: { ...active, ...(showTimes || {})[active.id] || {} }, lengthOf, onDate: (d) => onDate && onDate(active.id, d), onTimes: (t) => onTimes && onTimes(active.id, t), onSets: (x) => onSets && onSets(active.id, x), now, isDefault: active.id === defaultId, onSetDefault: () => onSetDefault(active.id), onDuplicate: () => onDuplicate(active.id), onDelete: () => onDelete(active.id), onRename: (nm) => onRename && onRename(active.id, nm), onNotes: (t) => onNotes && onNotes(active.id, t) }), /* @__PURE__ */ h("div", { style: { ...styles.slSheetHead, ...active ? { marginTop: 12 } : null } }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
 }
 function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowStyle, children }) {
   const wrapRef = useRef(null);
@@ -5980,7 +7099,7 @@ function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowS
 function SetlistEditForm({ mode, setlist, copySource, canDelete, hasCurrent, defaultSetlistId, onSave, onDelete, onDuplicate, onClose, stats }) {
   const sheet = useSheetDrag(onClose);
   const shape = setlist || copySource;
-  const [venue, setVenue] = useState(shape ? shape.venue || shape.name || "" : "");
+  const [venue, setVenue] = useState(setlist ? setlist.venue || setlist.name || "" : "");
   const [date, setDate] = useState(setlist ? setlist.date || "" : "");
   const [notes, setNotes] = useState(setlist ? setlist.notes || "" : "");
   const [copyFrom, setCopyFrom] = useState(!!copySource);
@@ -5997,6 +7116,60 @@ function SetlistEditForm({ mode, setlist, copySource, canDelete, hasCurrent, def
   const showName = setlist && (setlist.venue || setlist.name) || "this show";
   const stepCount = (d) => setSetCount((n) => Math.max(1, Math.min(6, n + d)));
   const stepBreak = (d) => setBreakMin((n) => Math.max(0, Math.min(120, n + d)));
+  const demoOpt = typeof window !== "undefined" && window.__DEMO_OPTION__ || "";
+  const copyTHC = !!copySource && (copySource.id === "idd55ync90" || (copySource.venue || copySource.name) === "THC");
+  const [startMin, setStartMin] = useState(null);
+  const [lengthMin, setLengthMin] = useState(copySource && copySource.lengthMin != null ? copySource.lengthMin : copyTHC ? 180 : null);
+  const [brk8, setBrk8] = useState(breakMin || 15);
+  const [pk, setPk] = useState(null);
+  if (isNew && !/ga[a-d]/.test(demoOpt)) {
+    const CARD = { background: "var(--surface-raised)", borderRadius: 12, overflow: "hidden", marginTop: 10 };
+    const ROW = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 44, padding: "0 14px" };
+    const SEP = { borderTop: "0.5px solid var(--line)" };
+    const LBL = { fontFamily: "var(--body)", fontSize: 16, fontWeight: 500, color: "var(--text)", whiteSpace: "nowrap" };
+    const VAL = { fontFamily: "var(--body)", fontSize: 16, color: "var(--dim)", whiteSpace: "nowrap" };
+    const dur = (m) => {
+      const h2 = Math.floor(m / 60), r = m % 60;
+      return h2 ? h2 + " hr" + (r ? " " + r + " min" : "") : r + " min";
+    };
+    const clock = (m) => {
+      const h2 = Math.floor(m / 60) % 24, mm = m % 60;
+      return (h2 + 11) % 12 + 1 + (mm ? ":" + String(mm).padStart(2, "0") : "") + (h2 < 12 ? " AM" : " PM");
+    };
+    const stepBtn = { ...styles.wsStep, width: 30, height: 30, display: "flex", alignItems: "center", justifyContent: "center" };
+    const step = (label, value, dec, inc, first) => /* @__PURE__ */ h("div", { style: { ...ROW, ...first ? null : SEP } }, /* @__PURE__ */ h("span", { style: LBL }, label), /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6 } }, /* @__PURE__ */ h("button", { style: stepBtn, onClick: dec, "aria-label": "Less " + label }, "\u2212"), /* @__PURE__ */ h("span", { style: { ...VAL, minWidth: 76, textAlign: "center", color: value === "None" ? "var(--dim)" : "var(--text)" } }, value), /* @__PURE__ */ h("button", { style: stepBtn, onClick: inc, "aria-label": "More " + label }, "+")));
+    const field = { background: "none", border: "none", outline: "none", color: "var(--text)", fontFamily: "var(--body)", fontSize: 16, textAlign: "right", minWidth: 0, flex: 1, padding: 0, colorScheme: "dark" };
+    return /* @__PURE__ */ h("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto" }), onClick: (e) => {
+      e.stopPropagation();
+      setPk(null);
+    }, "data-new-show": "" }, /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", margin: "-2px 0 4px" } }, /* @__PURE__ */ h("button", { onClick: onClose, style: { justifySelf: "start", background: "none", border: "none", padding: "6px 0", color: "var(--gold)", fontFamily: "var(--body)", fontSize: 17, cursor: "pointer" } }, "Cancel"), /* @__PURE__ */ h("div", { style: { ...styles.modalTitle, margin: 0, textAlign: "center" } }, "New Show"), /* @__PURE__ */ h(
+      "button",
+      {
+        "data-new-show-create": "",
+        disabled: !venue.trim(),
+        onClick: () => venue.trim() && onSave({ venue: venue.trim(), date, notes, copyFrom, copyFromId: copySource ? copySource.id : null, setCount, breakMin: setCount > 1 ? brk8 : 0, startMin, lengthMin, isDefault }),
+        style: { justifySelf: "end", background: "none", border: "none", padding: "6px 0", color: venue.trim() ? "var(--gold)" : "var(--dim)", opacity: venue.trim() ? 1 : 0.6, fontFamily: "var(--body)", fontSize: 17, fontWeight: 600, cursor: venue.trim() ? "pointer" : "default" }
+      },
+      "Add"
+    )), /* @__PURE__ */ h("div", { style: CARD }, /* @__PURE__ */ h("label", { style: ROW }, /* @__PURE__ */ h("span", { style: LBL }, "Name"), /* @__PURE__ */ h("input", { autoFocus: !!copySource, value: venue, onChange: (e) => setVenue(e.target.value), "aria-label": "Name", style: field }))), /* @__PURE__ */ h("div", { style: CARD }, /* @__PURE__ */ h(
+      PickRows,
+      {
+        v: { date, start: startMin, len: lengthMin, brks: [] },
+        today: pickYmd(/* @__PURE__ */ new Date()),
+        open: pk,
+        setOpen: setPk,
+        set: (k, x) => {
+          if (k === "date") setDate(x);
+          else if (k === "start") setStartMin(x);
+          else if (k === "len") setLengthMin(x);
+        }
+      }
+    )), /* @__PURE__ */ h("div", { style: CARD }, step("Sets", String(setCount), () => stepCount(-1), () => stepCount(1), true), setCount > 1 && /* @__PURE__ */ h(PickRows, { only: "brks", sep: true, v: { brks: [brk8] }, today: pickYmd(/* @__PURE__ */ new Date()), open: pk, setOpen: setPk, set: (k, x) => setBrk8(x) })), /* @__PURE__ */ h("div", { style: { fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", margin: "16px 0 6px 14px" } }, "Notes"), /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 0 } }, /* @__PURE__ */ h("textarea", { "aria-label": "Notes", rows: 1, value: notes, onInput: (e) => {
+      const t = e.currentTarget;
+      t.style.height = "auto";
+      t.style.height = t.scrollHeight + "px";
+    }, onChange: (e) => setNotes(e.target.value), style: { width: "100%", display: "block", background: "transparent", border: "none", padding: "11px 14px", color: "var(--text)", fontSize: 16, lineHeight: 1.25, resize: "none", overflow: "hidden", minHeight: 42, fontFamily: "var(--body)", boxSizing: "border-box", outline: "none" } })), /* @__PURE__ */ h("div", { style: CARD }, /* @__PURE__ */ h("div", { style: { ...ROW, padding: "8px 14px" } }, /* @__PURE__ */ h("span", { style: LBL }, "Default", /* @__PURE__ */ h("span", { "data-default-sub": "", style: { display: "block", fontFamily: "var(--body)", fontWeight: 400, fontSize: 13, color: "var(--dim)", marginTop: 1 } }, "Every phone opens on this show")), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": isDefault, "aria-label": "Default show for the band", onClick: () => setIsDefault((v) => !v), style: { background: "none", border: "none", padding: 0, display: "flex", cursor: "pointer" } }, /* @__PURE__ */ h("span", { style: { position: "relative", width: 44, height: 26, borderRadius: 13, transition: "background 0.15s", background: isDefault ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { position: "absolute", top: 3, left: 3, width: 20, height: 20, borderRadius: 10, background: "#fff", transition: "transform 0.15s", transform: isDefault ? "translateX(18px)" : "none" } }))))), (hasCurrent || copySource) && /* @__PURE__ */ h("div", { style: { marginTop: 14 } }, /* @__PURE__ */ h("div", { style: { fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", margin: "0 0 6px 14px" } }, "Songs"), /* @__PURE__ */ h("div", { style: styles.slStartRow }, /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, copySource ? `Copy ${copyName} \xB7 ${copySongs} songs` : "Copy current songs")))));
+  }
   return /* @__PURE__ */ h("div", { style: { ...styles.modalBackdrop, ...styles.modalBackdropDim }, onClick: onClose, "data-show-edit": "" }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto" }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, isNew ? "New Show" : "Edit Show Details"), !isNew && stats && /* @__PURE__ */ h(ShowStats, { ...stats }), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Show / venue"), /* @__PURE__ */ h("input", { value: venue, onChange: (e) => setVenue(e.target.value), style: styles.input, placeholder: "" })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Date ", /* @__PURE__ */ h("span", { style: { textTransform: "none", letterSpacing: 0 } }, "(blank = planning)")), /* @__PURE__ */ h("input", { type: "date", value: date, onChange: (e) => setDate(e.target.value), style: styles.input })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Notes"), /* @__PURE__ */ h("textarea", { value: notes, onChange: (e) => setNotes(e.target.value), style: { ...styles.textarea, minHeight: 60 } })), /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Number of sets"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(-1), "aria-label": "Fewer sets" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, setCount), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepCount(1), "aria-label": "More sets" }, "+"))), setCount > 1 && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Break between sets (min)"), /* @__PURE__ */ h("div", { style: styles.slStepRow }, /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(-5), "aria-label": "Shorter break" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.slStepValue }, breakMin), /* @__PURE__ */ h("button", { style: styles.slStep, onClick: () => stepBreak(5), "aria-label": "Longer break" }, "+"))), isNew && (hasCurrent || copySource) && /* @__PURE__ */ h("div", { style: { marginTop: 12 } }, /* @__PURE__ */ h("div", { style: styles.slFieldLabel }, "Start from"), /* @__PURE__ */ h("div", { style: styles.slStartRow }, /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...!copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(false) }, "Empty"), /* @__PURE__ */ h("button", { style: { ...styles.slStartChip, ...copyFrom ? styles.slStartChipOn : {} }, onClick: () => setCopyFrom(true) }, copySource ? `Copy ${copyName} \xB7 ${copySongs} songs` : "Copy current songs"))), !isNew && setlist && /* @__PURE__ */ h("div", { style: styles.slToggleRow }, /* @__PURE__ */ h("div", { style: styles.slToggleTitle }, /* @__PURE__ */ h(Icon, { name: "starFilled", size: 13, color: "var(--gold)" }), "Default show"), /* @__PURE__ */ h(
     "button",
     {
@@ -6646,11 +7819,7 @@ function SetlistView({ songs, sectionOrder, songOrder, setBreaks, spotTotals, vi
     }
   });
   const brk = (i) => setBreaks && setBreaks[i] || 0;
-  return /* @__PURE__ */ h("div", { style: styles.listWrap }, /* @__PURE__ */ h(PullIndicator, { pull, refreshing }), /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.list, "data-list": "setlist" }, topContent, hasSetlist !== false && sectionOrder.map((sec, secIndex) => /* @__PURE__ */ h(React.Fragment, { key: sec }, /* @__PURE__ */ h("div", { "data-dnd": "header", "data-set": sec, className: "sl-head", style: styles.sectionDivider }, /* @__PURE__ */ h("span", { style: styles.sectionDividerLabel }, sec), /* @__PURE__ */ h("span", { style: styles.sectionDividerCount }, (() => {
-    const n = (localSongOrder[sec] || []).length;
-    const total = spotTotals && spotTotals[sec];
-    return total && total > n ? n + " of " + total : n;
-  })())), (localSongOrder[sec] || []).map((id, songIdx) => {
+  return /* @__PURE__ */ h("div", { style: styles.listWrap }, /* @__PURE__ */ h(PullIndicator, { pull, refreshing }), /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.list, "data-list": "setlist" }, topContent, hasSetlist !== false && sectionOrder.map((sec, secIndex) => /* @__PURE__ */ h(React.Fragment, { key: sec }, /* @__PURE__ */ h("div", { "data-dnd": "header", "data-set": sec, className: "sl-head", style: { ...styles.sectionDivider, paddingTop: secIndex === 0 ? 4 : 12, paddingBottom: 0 } }, /* @__PURE__ */ h("span", { style: styles.sectionDividerLabel }, sec)), (localSongOrder[sec] || []).map((id, songIdx) => {
     const s = songsById[id];
     if (!s) return null;
     return /* @__PURE__ */ h(
@@ -6840,7 +8009,7 @@ function WsSetup({ names, onSetup, compact }) {
 }
 function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice, onToggleMark }) {
   const U = UI_SCALE;
-  const HEAD = 30 * U;
+  const HEAD = 24 * U;
   const ADD_H = 24 * U;
   const GAP = 6 * U;
   const SWIPE_OPEN = 84 * U;
@@ -7202,9 +8371,16 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     setNames.map((name) => {
       const L = layouts[name] || [];
       const filled = L.filter(Boolean).length;
-      const fit = wsFit(L.length, box.h - HEAD - (L.length ? ADD_H + 3 * U : 0));
+      const fit = wsFit(L.length, box.h - HEAD);
+      const addSpot = () => {
+        if (!onResize(name, L.length + 1)) {
+          onNotice("A set can have up to " + MAX_SPOTS + " songs");
+          return;
+        }
+        openSearch({ set: name, index: L.length });
+      };
       const line = drag && drop && !drop.fill && drop.set === name ? drop.index : -1;
-      return /* @__PURE__ */ h("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ h("div", { style: { ...styles.wsHead, height: HEAD } }, /* @__PURE__ */ h("span", { style: styles.wsHeadLabel }, name), /* @__PURE__ */ h("span", { style: styles.wsHeadCount }, filled < L.length ? filled + " of " + L.length + " songs" : filled + (filled === 1 ? " song" : " songs"))), /* @__PURE__ */ h("div", { style: { ...styles.wsBody, gap: fit.gap }, "data-ws-body": "" }, L.length === 0 && /* @__PURE__ */ h(WsSetup, { names: [name], compact: true, onSetup }), line !== -1 && /* @__PURE__ */ h("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
+      return /* @__PURE__ */ h("div", { key: name, style: { ...styles.wsCol, width: colW || "50%", flexBasis: colW || "50%" }, "data-ws-set": name }, /* @__PURE__ */ h("div", { style: { ...styles.wsHead, height: HEAD, paddingBottom: 0 } }, /* @__PURE__ */ h("span", { style: styles.wsHeadLabel }, name), L.length > 0 && /* @__PURE__ */ h("button", { style: styles.wsHeadAdd, onClick: addSpot, "aria-label": "Add a song to " + name, "data-ws-add-head": "" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" }))), /* @__PURE__ */ h("div", { style: { ...styles.wsBody, gap: fit.gap }, "data-ws-body": "" }, L.length === 0 && /* @__PURE__ */ h(WsSetup, { names: [name], compact: true, onSetup }), line !== -1 && /* @__PURE__ */ h("div", { "data-ws-dropline": "", style: { ...styles.wsDropLine, top: Math.max(0, line * (fit.rowH + fit.gap) - fit.gap / 2 - 1.5) } }), L.map((id, i) => {
         const key = name + "|" + i;
         const s = id ? songsById[id] : null;
         const open = openKey === key;
@@ -7243,21 +8419,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             s.title || "Untitled"
           )) : null
         ));
-      }), L.length > 0 && /* @__PURE__ */ h(
-        "button",
-        {
-          "data-ws-add": "",
-          style: { ...styles.wsAddRow, height: ADD_H, marginTop: 3 * U - fit.gap },
-          onClick: () => {
-            if (!onResize(name, L.length + 1)) {
-              onNotice("A set can have up to " + MAX_SPOTS + " songs");
-              return;
-            }
-            openSearch({ set: name, index: L.length });
-          }
-        },
-        "+ Add song"
-      )));
+      }), false));
     })
   ), nextName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ h("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ h("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : null), gapMenu && /* @__PURE__ */ h("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ h("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.sheetHead }, /* @__PURE__ */ h("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Song ", gapMenu.index + 1), /* @__PURE__ */ h("div", { style: styles.wsSheetSub }, "Empty")), /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: () => {
     const t = gapMenu;
@@ -9934,8 +11096,8 @@ function FloatMenu({ anchor, header, items, onClose, lift }) {
         onClick: it.onClick,
         style: { ...styles.floatMenuItem, ...i || header ? styles.floatMenuLine : {}, ...it.danger ? { color: "var(--needs)" } : {} }
       },
-      /* @__PURE__ */ h("span", { style: { flex: 1 } }, it.label),
-      it.checked ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : it.icon ? /* @__PURE__ */ h(Icon, { name: it.icon, size: 19, color: it.danger ? "var(--needs)" : "var(--text)" }) : null
+      /* @__PURE__ */ h("span", { style: { flex: 1 } }, it.label, it.sub && /* @__PURE__ */ h("span", { style: { display: "block", fontSize: 13, color: "var(--dim)", marginTop: 1 } }, it.sub)),
+      it.checked ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : it.icon ? /* @__PURE__ */ h(Icon, { name: it.icon, size: 19, color: it.danger ? "var(--needs)" : it.iconColor || "var(--text)" }) : null
     )
   )));
 }
@@ -10060,6 +11222,9 @@ function SongDetail({
   const [localOrder, setLocalOrder] = useState(visibleIds);
   const [menu, setMenu] = useState(null);
   const showRowRef = useRef(null);
+  const lengthRowRef = useRef(null);
+  const [demoLen, setDemoLen] = useState("5:02");
+  const [demoLenSrc, setDemoLenSrc] = useState("auto");
   const tabBarRef = useRef(null);
   const [tabBarH, setTabBarH] = useState(36);
   useLayoutEffect(() => {
@@ -10422,7 +11587,17 @@ function SongDetail({
         },
         el
       );
-    }), hold.lineTop != null && /* @__PURE__ */ h("div", { style: { ...styles.secDropLine, top: hold.lineTop } })), activeTab === "overview" && setNames && setNames.length > 0 && /* @__PURE__ */ h("div", { ref: showRowRef, style: { ...styles.secLineRow, ...menu && menu.show ? styles.secLifted : {} }, "data-show-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Show"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ show: true }), style: styles.secShowBtn, "aria-label": "Which set" }, /* @__PURE__ */ h("span", null, songSetName || "Not in show"), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" }))), activeTab === "overview" && /* @__PURE__ */ h("div", { style: { ...styles.secLineRow, height: "auto", minHeight: 30, flexWrap: "wrap", rowGap: 4, paddingTop: (song.tags || []).length ? 3 : 0, paddingBottom: (song.tags || []).length ? 3 : 0 }, "data-tags-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Tags"), (song.tags || []).map((tag) => /* @__PURE__ */ h("span", { key: tag, style: styles.tagChip }, tag)), /* @__PURE__ */ h("button", { onClick: () => setShowTagPicker(true), style: styles.tagAddBtn, "aria-label": "Add tag" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" }))), hiddenSections.length > 0 && activeTab === "overview" && /* @__PURE__ */ h("div", { style: showHidden ? styles.secOpen : null, "data-hidden-sections": "" }, /* @__PURE__ */ h("div", { role: "button", onClick: () => setShowHidden((v) => !v), style: styles.secLabelRow }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: styles.secLabelText }, "Hidden (", hiddenSections.length, ")")), showHidden && /* @__PURE__ */ h("div", { style: styles.groupCard }, hiddenSections.map((id, i) => /* @__PURE__ */ h("div", { key: id, style: { ...styles.hiddenRow, ...i ? styles.hiddenRowLine : {} } }, /* @__PURE__ */ h("span", { style: styles.hiddenRowName }, secName(sectionDefsById[id])), /* @__PURE__ */ h("button", { onClick: () => onShowSection(id), style: styles.hiddenShowBtn }, "Show"))))))),
+    }), hold.lineTop != null && /* @__PURE__ */ h("div", { style: { ...styles.secDropLine, top: hold.lineTop } })), activeTab === "overview" && (() => {
+      const opt = typeof window !== "undefined" && window.__DEMO_OPTION__ || "";
+      const rowOpt = (opt.match(/row([abcd])/) || [0, "d"])[1];
+      const GREY = { fontSize: 13, fontWeight: 400, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 };
+      const inCard = rowOpt === "c";
+      const rowStyle = inCard ? { ...styles.secLineRow, padding: "0 12px", height: 42 } : styles.secLineRow;
+      const nameStyle = inCard ? { ...styles.secLineName, flex: "0 0 114px" } : styles.secLineName;
+      const show = setNames && setNames.length > 0 && /* @__PURE__ */ h("div", { ref: showRowRef, style: { ...rowStyle, ...menu && menu.show ? styles.secLifted : {} }, "data-show-row": "" }, /* @__PURE__ */ h("span", { style: nameStyle }, "Show"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ show: true }), style: { ...styles.secShowBtn, minWidth: 0, maxWidth: "100%" }, "aria-label": "Which set" }, rowOpt === "d" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, songSetName ? songSetName + (setlistName ? " (" + setlistName + ")" : "") : "Not in show") : rowOpt === "b" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, songSetName ? (setlistName || "") + " \xB7 " + songSetName : "Not in show") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { flexShrink: 0 } }, songSetName || "Not in show"), songSetName && setlistName && /* @__PURE__ */ h("span", { style: GREY }, setlistName)), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)", style: { flexShrink: 0 } })));
+      const len = /* @__PURE__ */ h("div", { ref: lengthRowRef, style: { ...rowStyle, ...inCard ? { borderTop: "0.5px solid var(--line)" } : null, ...menu && menu.length ? styles.secLifted : {} }, "data-length-row": "" }, /* @__PURE__ */ h("span", { style: nameStyle }, "Length"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ length: true }), style: styles.secShowBtn, "aria-label": "Song length" }, rowOpt === "d" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, demoLen + " (" + demoLenSrc + ")") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", null, demoLen), /* @__PURE__ */ h("span", { style: { ...GREY, maxWidth: 150 } }, demoLenSrc)), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" })));
+      return inCard ? /* @__PURE__ */ h("div", { style: { background: "var(--surface-raised)", borderRadius: 12, margin: "4px 14px", overflow: "hidden" } }, show, len) : /* @__PURE__ */ h(React.Fragment, null, show, len);
+    })(), activeTab === "overview" && /* @__PURE__ */ h("div", { style: { ...styles.secLineRow, height: "auto", minHeight: 30, flexWrap: "wrap", rowGap: 4, paddingTop: (song.tags || []).length ? 3 : 0, paddingBottom: (song.tags || []).length ? 3 : 0 }, "data-tags-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Tags"), (song.tags || []).map((tag) => /* @__PURE__ */ h("span", { key: tag, style: styles.tagChip }, tag)), /* @__PURE__ */ h("button", { onClick: () => setShowTagPicker(true), style: styles.tagAddBtn, "aria-label": "Add tag" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" }))), hiddenSections.length > 0 && activeTab === "overview" && /* @__PURE__ */ h("div", { style: showHidden ? styles.secOpen : null, "data-hidden-sections": "" }, /* @__PURE__ */ h("div", { role: "button", onClick: () => setShowHidden((v) => !v), style: styles.secLabelRow }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: styles.secLabelText }, "Hidden (", hiddenSections.length, ")")), showHidden && /* @__PURE__ */ h("div", { style: styles.groupCard }, hiddenSections.map((id, i) => /* @__PURE__ */ h("div", { key: id, style: { ...styles.hiddenRow, ...i ? styles.hiddenRowLine : {} } }, /* @__PURE__ */ h("span", { style: styles.hiddenRowName }, secName(sectionDefsById[id])), /* @__PURE__ */ h("button", { onClick: () => onShowSection(id), style: styles.hiddenShowBtn }, "Show"))))))),
     menu && menu.id && sectionDefsById[menu.id] && /* @__PURE__ */ h(
       FloatMenu,
       {
@@ -10432,6 +11607,29 @@ function SongDetail({
           setMenu(null);
           setConfirmDeleteSectionId(null);
         }
+      }
+    ),
+    menu && menu.length && /* @__PURE__ */ h(
+      FloatMenu,
+      {
+        anchor: lengthRowRef.current,
+        items: [
+          { label: "Auto (newest full take)", checked: demoLenSrc === "auto", onClick: () => {
+            setMenu(null);
+            setDemoLen("5:02");
+            setDemoLenSrc("auto");
+          } },
+          ...(song.recording || []).slice(-6).map((r, i) => {
+            const l = ["4:48", "4:31", "4:55", "5:14", "5:02", "3:58"][i % 6];
+            return { node: /* @__PURE__ */ h("button", { role: "menuitem", onClick: () => {
+              setMenu(null);
+              setDemoLen(l);
+              setDemoLenSrc(r.name || "take");
+            }, style: { ...styles.floatMenuItem, width: "100%" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.25 } }, r.name || "Recording"), /* @__PURE__ */ h("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, l), demoLenSrc === (r.name || "take") ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : /* @__PURE__ */ h("span", { style: { width: 18 } })) };
+          }),
+          { label: "Type a length\u2026", onClick: () => setMenu(null) }
+        ],
+        onClose: () => setMenu(null)
       }
     ),
     menu && menu.show && /* @__PURE__ */ h(
@@ -10699,7 +11897,8 @@ const rawStyles = {
   sheetSongRow: { display: "flex", alignItems: "center", gap: 12, padding: "6px 8px", minHeight: 44.5, boxShadow: "inset 0 1px 0 var(--line)" },
   addedBtn: { color: "var(--ready)", border: "1px solid rgba(79,174,122,0.45)" },
   // 2.1.0-beta4: Whole Show grid (Setlist tab, second view)
-  wsWrap: { flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column", padding: "0 10px 22px" },
+  wsWrap: { flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column", padding: "0 10px 8px" },
+  wsHeadAdd: { marginLeft: "auto", width: 34, height: 24, borderRadius: 7, border: "1px solid var(--line)", background: "var(--surface)", padding: 0, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", touchAction: "manipulation", flexShrink: 0 },
   wsGrid: { flex: 1, minHeight: 0, display: "flex", gap: 6, overflow: "hidden", touchAction: "none", WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" },
   wsCol: { flexShrink: 0, flexGrow: 0, display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0 },
   wsHead: { display: "flex", alignItems: "center", gap: 6, padding: "0 1px 4px 3px", flexShrink: 0 },
