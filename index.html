@@ -1223,7 +1223,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta3";
+const APP_VERSION = "2.3.0-beta4";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -7257,29 +7257,45 @@ function WholeShowSearchSheet({ target, layouts, setNames, songs, viewId, onPick
   )), /* @__PURE__ */ h("div", { style: styles.sheetScroll }, /* @__PURE__ */ h("button", { style: styles.sheetCreateRow, onClick: () => onCreate(target) }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), fresh.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: styles.wsPickRow, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }))), used.length > 0 && /* @__PURE__ */ h("div", { style: styles.wsGroupLabel }, "Already in this show"), used.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: { ...styles.wsPickRow, opacity: 0.42 }, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ h("span", { style: styles.wsWhere }, where[s.id]))), fresh.length === 0 && used.length === 0 && /* @__PURE__ */ h("div", { style: styles.sheetEmpty }, "No songs match \u201C", q.trim(), "\u201D.")), /* @__PURE__ */ h("button", { style: styles.sheetDone, onClick: onClose }, "Done")));
 }
 function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, onColor, onToggleMark, onMoveTo, onRemove, onAddToShow, onClose }) {
-  const swipe = useSwipeBackPopup(onClose);
   const cur = songDotValue(song, viewId);
   const go = (fn) => () => {
     onClose();
     fn();
   };
-  return /* @__PURE__ */ h("div", { style: styles.sheetShade, onClick: onClose, "data-song-menu": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, onWheel: swipe.onWheel }, /* @__PURE__ */ h("div", { style: { ...styles.sheet, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.sheetHead }, /* @__PURE__ */ h("span", { style: styles.sheetTitle }, song.title || "Untitled")), /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: go(onOpen) }, "Open song"), /* @__PURE__ */ h("div", { style: styles.sheetColors }, DOT_COLORS.map((c) => {
-    const on = (cur || null) === c.value;
-    return /* @__PURE__ */ h(
-      "button",
-      {
-        key: c.id,
-        onClick: go(() => onColor(c.value)),
-        title: c.label,
-        "aria-label": "Status color: " + c.label,
-        style: {
-          ...styles.sheetSwatch,
-          background: c.value || "transparent",
-          border: c.value ? "2px solid " + (on ? "var(--text)" : "transparent") : "1.5px dashed " + (on ? "var(--text)" : "var(--dim)")
-        }
-      }
-    );
-  })), /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: go(onToggleMark) }, song.marked ? "Unmark" : "Mark"), inShow && currentSet && (setNames || []).length > 1 && setNames.filter((n) => n !== currentSet).map((n) => /* @__PURE__ */ h("button", { key: n, style: styles.sheetItem, onClick: go(() => onMoveTo(n)) }, "Move to ", n)), inShow ? /* @__PURE__ */ h("button", { style: { ...styles.sheetItem, ...styles.sheetItemRed }, onClick: go(onRemove) }, "Remove from show") : onAddToShow ? /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: go(onAddToShow) }, "Add to show") : null, /* @__PURE__ */ h("button", { style: { ...styles.sheetItem, color: "var(--dim)" }, onClick: onClose }, "Cancel")));
+  const [anchor] = useState(() => {
+    if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
+    const esc = window.CSS && CSS.escape ? CSS.escape(String(song.id)) : String(song.id);
+    return document.querySelector('.sl-wrap[data-id="' + esc + '"] [data-row]') || document.querySelector('[data-spot][data-id="' + esc + '"] [data-ws-row]') || null;
+  });
+  const items = [
+    { label: "Open song", icon: "chevronRight", onClick: go(onOpen) },
+    {
+      node: /* @__PURE__ */ h("div", { style: styles.floatSwatches }, DOT_COLORS.map((c) => {
+        const on = (cur || null) === c.value;
+        return /* @__PURE__ */ h(
+          "button",
+          {
+            key: c.id,
+            onClick: go(() => onColor(c.value)),
+            title: c.label,
+            "aria-label": "Status color: " + c.label,
+            style: {
+              ...styles.sheetSwatch,
+              background: c.value || "transparent",
+              border: c.value ? "2px solid " + (on ? "var(--text)" : "transparent") : "1.5px dashed " + (on ? "var(--text)" : "var(--dim)")
+            }
+          }
+        );
+      }))
+    },
+    { label: song.marked ? "Unmark" : "Mark", icon: "check", onClick: go(onToggleMark) }
+  ];
+  if (inShow && currentSet && (setNames || []).length > 1) {
+    setNames.filter((n) => n !== currentSet).forEach((n) => items.push({ label: "Move to " + n, icon: "shuffle", onClick: go(() => onMoveTo(n)) }));
+  }
+  if (inShow) items.push({ label: "Remove from show", icon: "minusCircle", danger: true, onClick: go(onRemove) });
+  else if (onAddToShow) items.push({ label: "Add to show", icon: "plus", onClick: go(onAddToShow) });
+  return /* @__PURE__ */ h("div", { "data-song-menu": "", style: styles.songMenuLayer }, /* @__PURE__ */ h(FloatMenu, { anchor, lift: true, header: song.title || "Untitled", items, onClose }));
 }
 const UNDO_TOAST_MS = 8e3;
 function UndoToast({ toast, onUndo, onDone }) {
@@ -9811,9 +9827,25 @@ function useSectionHold(ids, onHold, onReorder) {
   }, []);
   return { rowRef, bind, dragId, lineTop, listRef };
 }
-function FloatMenu({ anchor, header, items, onClose }) {
+function FloatMenu({ anchor, header, items, onClose, lift }) {
   const ref = useRef(null);
+  const liftRef = useRef(null);
   const [pos, setPos] = useState(null);
+  useLayoutEffect(() => {
+    const host = liftRef.current;
+    if (!lift || !host || !anchor || !anchor.cloneNode || !host.offsetParent) return;
+    const box = host.offsetParent.getBoundingClientRect();
+    const a = anchor.getBoundingClientRect();
+    const copy = anchor.cloneNode(true);
+    copy.style.margin = "0";
+    copy.style.width = a.width + "px";
+    copy.style.height = a.height + "px";
+    copy.style.transform = "none";
+    host.style.top = a.top - box.top + "px";
+    host.style.left = a.left - box.left + "px";
+    host.textContent = "";
+    host.appendChild(copy);
+  }, [anchor, lift]);
   useLayoutEffect(() => {
     const m = ref.current;
     if (!m) return;
@@ -9828,8 +9860,8 @@ function FloatMenu({ anchor, header, items, onClose }) {
     const left = Math.max(10, Math.min(a.left - box.left + 4, box.width - w - 10));
     setPos({ top, left });
   }, [anchor, items.length, header]);
-  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), /* @__PURE__ */ h("div", { ref, style: { ...styles.floatMenu, top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? "visible" : "hidden" }, "data-swipe-ignore": "", "data-float-menu": "", role: "menu" }, header && /* @__PURE__ */ h("div", { style: styles.floatMenuHeader }, header), items.map(
-    (it, i) => it.note ? /* @__PURE__ */ h("div", { key: i, style: { ...styles.floatMenuNote, ...i || header ? styles.floatMenuLine : {} } }, it.note) : /* @__PURE__ */ h(
+  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), lift && /* @__PURE__ */ h("div", { ref: liftRef, style: styles.floatLift, "aria-hidden": "true" }), /* @__PURE__ */ h("div", { ref, style: { ...styles.floatMenu, top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? "visible" : "hidden" }, "data-swipe-ignore": "", "data-float-menu": "", role: "menu" }, header && /* @__PURE__ */ h("div", { style: styles.floatMenuHeader }, header), items.map(
+    (it, i) => it.node ? /* @__PURE__ */ h("div", { key: i, style: i || header ? styles.floatMenuLine : null }, it.node) : it.note ? /* @__PURE__ */ h("div", { key: i, style: { ...styles.floatMenuNote, ...i || header ? styles.floatMenuLine : {} } }, it.note) : /* @__PURE__ */ h(
       "button",
       {
         key: i,
@@ -10844,6 +10876,9 @@ const rawStyles = {
   // the floating hold menu (FloatMenu)
   floatShade: { position: "absolute", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.35)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" },
   floatMenu: { position: "absolute", zIndex: 62, width: 250, background: "rgba(44,44,48,0.94)", borderRadius: 14, overflow: "hidden", boxShadow: "0 12px 40px rgba(0,0,0,0.5)" },
+  songMenuLayer: { position: "absolute", inset: 0, zIndex: 70 },
+  floatLift: { position: "absolute", zIndex: 61, pointerEvents: "none", transform: "scale(1.03)", transformOrigin: "center", borderRadius: 12, boxShadow: "0 12px 32px rgba(0,0,0,0.55)" },
+  floatSwatches: { display: "flex", justifyContent: "space-between", padding: "11px 16px" },
   floatMenuHeader: { padding: "10px 16px 8px", fontSize: 13, color: "var(--dim)" },
   floatMenuItem: { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", background: "none", border: "none", color: "var(--text)", fontSize: 16.5, fontFamily: "var(--body)", padding: "12px 16px", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
   floatMenuLine: { borderTop: "0.5px solid rgba(255,255,255,0.12)" },
