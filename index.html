@@ -868,35 +868,8 @@ function useSheetDrag(onClose, enabled = true) {
     window.addEventListener("pointerup", pu);
     window.addEventListener("pointercancel", pc);
   }
-  const wheel = useRef(null);
-  function onWheel(e) {
-    const native = e.nativeEvent || e;
-    if (!enabled || closing.current || native._sheetClaimed || e.ctrlKey) return;
-    native._sheetClaimed = true;
-    if (e.target.closest && e.target.closest("[data-sheet]") !== e.currentTarget) return;
-    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-    let w = wheel.current;
-    if (!w) {
-      const ok = e.deltaY < 0 && Math.abs(e.deltaY) > Math.abs(e.deltaX) && !sheetBlocked(e.target) && sheetAtTop(e.target, e.currentTarget);
-      w = wheel.current = { dy: 0, dead: !ok, timer: null, cardEl: e.currentTarget };
-    }
-    clearTimeout(w.timer);
-    w.timer = setTimeout(() => {
-      const done = wheel.current;
-      wheel.current = null;
-      if (!done || done.dead || done.dy === 0) return;
-      finish(done.dy, false, done.cardEl);
-    }, 160);
-    if (w.dead) return;
-    w.dy = Math.max(0, w.dy - e.deltaY * k);
-    setDragging(true);
-    setDragY(w.dy);
-  }
-  useEffect(() => () => {
-    if (wheel.current) clearTimeout(wheel.current.timer);
-  }, []);
   return {
-    on: enabled ? { "data-sheet": "", onTouchStartCapture: onTouchStart, onPointerDownCapture: onPointerDown, onWheel } : { "data-sheet": "" },
+    on: enabled ? { "data-sheet": "", onTouchStartCapture: onTouchStart, onPointerDownCapture: onPointerDown } : { "data-sheet": "" },
     card(style) {
       const base = style && style.transition && style.transition !== "none" ? style.transition + ", " : "";
       return { ...style, translate: dragY ? "0 " + dragY + "px" : void 0, transition: base + (dragging ? "translate 0s" : "translate 0.25s ease") };
@@ -1168,7 +1141,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta6";
+const APP_VERSION = "2.3.0-beta7";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
