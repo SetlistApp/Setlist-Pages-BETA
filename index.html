@@ -1211,6 +1211,7 @@ const RELOAD_SNAPSHOT_KEY = storageKey(LEGACY_RELOAD_SNAPSHOT_KEY, storageChanne
 const RELOAD_SNAPSHOT_MAX_AGE_MS = 6e4;
 const PENDING_EDITS_KEY = storageKey(LEGACY_PENDING_EDITS_KEY, storageChannel());
 const GENERAL_TODOS_PENDING_KEY = storageKey("bandSetlist_pendingGeneralTodos", storageChannel());
+const SHARED_SAVES_PENDING_KEY = storageKey("bandSetlist_pendingSharedSaves", storageChannel());
 const AUTO_DRIVE_SCAN_KEY = storageKey("bandSetlist_lastAutoDriveScan", storageChannel());
 const PENDING_EDITS_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
 const RETRY_DELAY_MS = 3e3;
@@ -1223,7 +1224,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta4";
+const APP_VERSION = "2.3.0-beta5";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1570,19 +1571,24 @@ async function deleteOneSongFromSupabase(id) {
 }
 async function saveSongOrderToSupabase(_orderedIds) {
 }
-async function saveSetlistToSupabase(setlist) {
+const SETLIST_DETAIL_FIELDS = ["name", "venue", "date", "notes"];
+async function saveSetlistFieldsToSupabase(id, fields, row) {
   var client = getSupabaseClient();
-  var row = {
-    id: setlist.id,
-    name: setlist.name || "",
-    venue: setlist.venue || "",
-    date: setlist.date || "",
-    notes: setlist.notes || "",
-    sets: setlist.sets || [],
-    updated_at: (/* @__PURE__ */ new Date()).toISOString()
-  };
-  var res = await client.from("setlists").upsert(row, { onConflict: "id" });
+  var patch = {};
+  Object.keys(fields || {}).forEach(function(k) {
+    if (SETLIST_DETAIL_FIELDS.indexOf(k) !== -1) patch[k] = fields[k] == null ? "" : fields[k];
+  });
+  if (row) {
+    var ins = await client.from("setlists").insert(Object.assign({}, row, patch, { id, updated_at: (/* @__PURE__ */ new Date()).toISOString() }));
+    if (!ins.error) return {};
+    if (ins.error.code !== "23505") throw new Error(ins.error.message);
+  }
+  if (!Object.keys(patch).length) return {};
+  patch.updated_at = (/* @__PURE__ */ new Date()).toISOString();
+  var res = await client.from("setlists").update(patch).eq("id", id).select("id");
   if (res.error) throw new Error(res.error.message);
+  if (!res.data || !res.data.length) return { missing: true };
+  return {};
 }
 async function saveSetlistSetsToSupabase(id, sets, base) {
   var client = getSupabaseClient();
@@ -1597,7 +1603,7 @@ async function saveSetlistSetsToSupabase(id, sets, base) {
   for (var attempt = 0; attempt < 4; attempt++) {
     var cur = await client.from("setlists").select("sets,updated_at").eq("id", id).maybeSingle();
     if (cur.error) throw new Error(cur.error.message);
-    if (!cur.data) return sets;
+    if (!cur.data) return null;
     var next = mergeSetlistSets(base, sets, cur.data.sets || []);
     var q = client.from("setlists").update({ sets: next, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", id);
     if (cur.data.updated_at) q = q.eq("updated_at", cur.data.updated_at);
@@ -1718,11 +1724,6 @@ async function setSetlistDeletedInSupabase(id, deletedAt, deletedBy) {
   var res = await client.from("setlists").update({ deleted_at: deletedAt, deleted_by: deletedAt ? deletedBy || "" : null }).eq("id", id);
   if (res.error) throw new Error(res.error.message);
 }
-async function saveDefaultAutoMovedToSupabase(ids) {
-  var client = getSupabaseClient();
-  var res = await client.from("config").upsert({ key: "defaultAutoMoved", value: ids }, { onConflict: "key" });
-  if (res.error) throw new Error(res.error.message);
-}
 async function setDefaultSetlistToSupabase(id) {
   var client = getSupabaseClient();
   var res = await client.from("config").upsert(
@@ -1731,37 +1732,29 @@ async function setDefaultSetlistToSupabase(id) {
   );
   if (res.error) throw new Error(res.error.message);
 }
-async function saveSectionDefsToSupabase(defs) {
+async function saveConfigMergedToSupabase(key, mine, base) {
   var client = getSupabaseClient();
-  var res = await client.from("config").upsert(
-    { key: "sectionDefs", value: defs },
-    { onConflict: "key" }
-  );
-  if (res.error) throw new Error(res.error.message);
-}
-async function saveViewsToSupabase(views) {
-  var client = getSupabaseClient();
-  var res = await client.from("config").upsert(
-    { key: "views", value: views },
-    { onConflict: "key" }
-  );
-  if (res.error) throw new Error(res.error.message);
-}
-async function saveTagsToSupabase(tags) {
-  var client = getSupabaseClient();
-  var res = await client.from("config").upsert(
-    { key: "tags", value: tags },
-    { onConflict: "key" }
-  );
-  if (res.error) throw new Error(res.error.message);
-}
-async function saveOriginalsOrderToSupabase(order) {
-  var client = getSupabaseClient();
-  var res = await client.from("config").upsert(
-    { key: "originalsOrder", value: order },
-    { onConflict: "key" }
-  );
-  if (res.error) throw new Error(res.error.message);
+  for (var attempt = 0; attempt < 4; attempt++) {
+    var cur = await client.from("config").select("value").eq("key", key).maybeSingle();
+    if (cur.error) throw new Error(cur.error.message);
+    if (!cur.data) {
+      var ins = await client.from("config").insert({ key, value: mine });
+      if (ins.error) {
+        if (ins.error.code === "23505") continue;
+        throw new Error(ins.error.message);
+      }
+      return mine;
+    }
+    var theirs = cur.data.value;
+    var next = base === void 0 ? mine : mergeValueThreeWay(base, mine, theirs);
+    if (stableStringify(next) === stableStringify(theirs)) return theirs;
+    var q = client.from("config").update({ value: next }).eq("key", key);
+    q = theirs === null ? q.is("value", null) : q.eq("value", JSON.stringify(theirs));
+    var res = await q.select("key");
+    if (res.error) throw new Error(res.error.message);
+    if (res.data && res.data.length) return next;
+  }
+  throw new Error("Settings kept changing during save \u2014 will retry");
 }
 const CHANGE_LOG_MAX_VALUE_BYTES = 1024;
 const CHANGE_LOG_RETENTION_DAYS = 7;
@@ -1934,9 +1927,9 @@ function saveSongOrderRemote(orderedIds) {
     return saveSongOrderToSupabase(orderedIds);
   });
 }
-function saveSetlistRemote(setlist) {
-  return supabaseCall("saveSetlist", function() {
-    return saveSetlistToSupabase(setlist);
+function saveSetlistFieldsRemote(id, fields, row) {
+  return supabaseCall("saveSetlistFields", function() {
+    return saveSetlistFieldsToSupabase(id, fields, row);
   });
 }
 function saveSetlistSetsRemote(id, sets, base) {
@@ -1954,24 +1947,14 @@ function setSetlistDeletedRemote(id, deletedAt, deletedBy) {
     return setSetlistDeletedInSupabase(id, deletedAt, deletedBy);
   });
 }
-function saveDefaultAutoMovedRemote(ids) {
-  return supabaseCall("saveDefaultAutoMoved", function() {
-    return saveDefaultAutoMovedToSupabase(ids);
-  });
-}
 function setDefaultSetlistRemote(id) {
   return supabaseCall("setDefaultSetlist", function() {
     return setDefaultSetlistToSupabase(id);
   });
 }
-function saveSectionDefsRemote(defs) {
-  return supabaseCall("saveSectionDefs", function() {
-    return saveSectionDefsToSupabase(defs);
-  });
-}
-function saveViewsRemote(views) {
-  return supabaseCall("saveViews", function() {
-    return saveViewsToSupabase(views);
+function saveConfigMergedRemote(key, mine, base) {
+  return supabaseCall("saveConfig:" + key, function() {
+    return saveConfigMergedToSupabase(key, mine, base);
   });
 }
 function scanDriveLinksRemote(songs) {
@@ -2043,6 +2026,8 @@ function mergeListThreeWay(base, mine, theirs) {
   const same = function(a, b) {
     return stableStringify(a) === stableStringify(b);
   };
+  if (same(mine, base)) return theirs.slice();
+  if (same(theirs, base)) return mine.slice();
   const out = [];
   const used = /* @__PURE__ */ new Set();
   mine.forEach(function(x) {
@@ -2098,7 +2083,15 @@ function mergeSetlistSets(base, mine, theirs) {
     });
     return m;
   }
+  function setsByName(sets) {
+    const m = {};
+    (sets || []).forEach(function(s) {
+      if (s && s.name != null && !m[s.name]) m[s.name] = s;
+    });
+    return m;
+  }
   const B = byName(base), T = byName(theirs);
+  const BS = setsByName(base), TS = setsByName(theirs);
   const mineSetOf = {};
   (mine || []).forEach(function(s) {
     (s.songIds || []).forEach(function(id) {
@@ -2115,8 +2108,52 @@ function mergeSetlistSets(base, mine, theirs) {
       seen.add(id);
       return true;
     });
-    return Object.assign({}, s, { songIds: ids });
+    const out = Object.assign({}, s, { songIds: ids });
+    const bs = BS[s.name], ts = TS[s.name];
+    if (bs && ts) {
+      ["breakAfterMin", "spots"].forEach(function(k) {
+        const v = mergeValueThreeWay(bs[k], s[k], ts[k]);
+        if (v === void 0) delete out[k];
+        else out[k] = v;
+      });
+    }
+    return out;
   });
+}
+function mergeValueThreeWay(base, mine, theirs) {
+  const same = function(a, b) {
+    return stableStringify(a) === stableStringify(b);
+  };
+  if (same(mine, theirs)) return mine;
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base)) return mine;
+  if (Array.isArray(mine) && Array.isArray(theirs)) {
+    return mergeListThreeWay(Array.isArray(base) ? base : [], mine, theirs);
+  }
+  const isObj = function(v) {
+    return v && typeof v === "object" && !Array.isArray(v);
+  };
+  if (isObj(mine) && isObj(theirs)) {
+    const b = isObj(base) ? base : {};
+    const out = {};
+    const keys = [];
+    [mine, theirs].forEach(function(o) {
+      Object.keys(o).forEach(function(k) {
+        if (keys.indexOf(k) === -1) keys.push(k);
+      });
+    });
+    keys.forEach(function(k) {
+      const inM = Object.prototype.hasOwnProperty.call(mine, k);
+      const inT = Object.prototype.hasOwnProperty.call(theirs, k);
+      const inB = Object.prototype.hasOwnProperty.call(b, k);
+      if (!inM && inB && same(theirs[k], b[k])) return;
+      if (!inT && inB && same(mine[k], b[k])) return;
+      const v = mergeValueThreeWay(inB ? b[k] : void 0, inM ? mine[k] : void 0, inT ? theirs[k] : void 0);
+      if (v !== void 0) out[k] = v;
+    });
+    return out;
+  }
+  return mine === void 0 ? theirs : mine;
 }
 const UNDO_BURST_MS = 1e3;
 function pushUndoEntry(stack, entry, now) {
@@ -2524,6 +2561,212 @@ function useGeneralTodos(env) {
     }
   }
   return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
+}
+const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved" };
+function sharedKeyParts(key) {
+  const i = key.indexOf(":");
+  return { kind: key.slice(0, i), id: key.slice(i + 1) };
+}
+function overlaySharedSaves(data, values) {
+  if (!data || !values || !Object.keys(values).length) return data;
+  let live = Array.isArray(data.setlists) ? data.setlists.slice() : [];
+  let gone = Array.isArray(data.deletedSetlists) ? data.deletedSetlists.slice() : [];
+  const out = { ...data };
+  const patchShow = (id, fn) => {
+    live = live.map((sl) => sl.id === id ? fn(sl) : sl);
+    gone = gone.map((sl) => sl.id === id ? fn(sl) : sl);
+  };
+  const keys = Object.keys(values);
+  const ofKind = (k) => keys.filter((key) => sharedKeyParts(key).kind === k);
+  ofKind("show").forEach((key) => {
+    const id = sharedKeyParts(key).id;
+    const v = values[key] || {};
+    const fields = v.fields || {};
+    const known = live.some((sl) => sl.id === id) || gone.some((sl) => sl.id === id);
+    if (known) patchShow(id, (sl) => ({ ...sl, ...fields }));
+    else if (v.row) live.push({ ...v.row, ...fields, id });
+  });
+  ofKind("sets").forEach((key) => {
+    const id = sharedKeyParts(key).id;
+    if (Array.isArray(values[key])) patchShow(id, (sl) => ({ ...sl, sets: values[key] }));
+  });
+  ofKind("deleted").forEach((key) => {
+    const id = sharedKeyParts(key).id;
+    const v = values[key] || {};
+    if (v.deletedAt) {
+      const sl = live.find((x) => x.id === id);
+      if (sl) {
+        live = live.filter((x) => x.id !== id);
+        gone = [{ ...sl, deletedAt: v.deletedAt, deletedBy: v.deletedBy || "" }, ...gone.filter((x) => x.id !== id)];
+      }
+    } else {
+      const sl = gone.find((x) => x.id === id);
+      if (sl) {
+        const { deletedAt, deletedBy, ...rest } = sl;
+        gone = gone.filter((x) => x.id !== id);
+        if (!live.some((x) => x.id === id)) live = [...live, rest];
+      }
+    }
+  });
+  out.setlists = live;
+  if (Array.isArray(data.deletedSetlists) || gone.length) out.deletedSetlists = gone;
+  if (Object.prototype.hasOwnProperty.call(values, "default:")) out.defaultSetlistId = values["default:"];
+  ofKind("config").forEach((key) => {
+    const field = SHARED_CONFIG_FIELDS[sharedKeyParts(key).id];
+    if (field) out[field] = values[key];
+  });
+  return out;
+}
+function sharedSaveCall(key, value, base, hasBase, waiting) {
+  const { kind, id } = sharedKeyParts(key);
+  if (kind === "show") {
+    return saveSetlistFieldsRemote(id, value.fields || {}, value.row || null).then((r) => r && r.missing ? { drop: true } : {});
+  }
+  if (kind === "sets") {
+    return saveSetlistSetsRemote(id, value, hasBase ? base : null).then((written) => {
+      if (written === null) return waiting("show:" + id) ? { wait: true } : { drop: true };
+      return { written };
+    });
+  }
+  if (kind === "deleted") return setSetlistDeletedRemote(id, value.deletedAt || null, value.deletedBy || null).then(() => ({}));
+  if (kind === "default") return setDefaultSetlistRemote(value).then(() => ({}));
+  if (kind === "config") return saveConfigMergedRemote(id, value, hasBase ? base : void 0).then((written) => ({ written }));
+  return Promise.resolve({ drop: true });
+}
+function useSharedSaves(env) {
+  const envRef = useRef(env);
+  envRef.current = env;
+  const queue = useRef({});
+  const held = useRef(void 0);
+  if (held.current === void 0) {
+    held.current = null;
+    try {
+      const raw = localStorage.getItem(SHARED_SAVES_PENDING_KEY);
+      const v = raw ? JSON.parse(raw) : null;
+      if (v && v.entries && typeof v.entries === "object" && Object.keys(v.entries).length) held.current = v.entries;
+    } catch (e) {
+    }
+  }
+  function persist() {
+    try {
+      const entries = {};
+      if (held.current) for (const k in held.current) entries[k] = held.current[k];
+      for (const k in queue.current) {
+        const e = queue.current[k];
+        entries[k] = { value: e.value, base: e.hasBase ? e.base : null, hasBase: !!e.hasBase };
+      }
+      if (Object.keys(entries).length) localStorage.setItem(SHARED_SAVES_PENDING_KEY, JSON.stringify({ savedAt: Date.now(), entries }));
+      else localStorage.removeItem(SHARED_SAVES_PENDING_KEY);
+    } catch (e) {
+    }
+  }
+  function values() {
+    const out = {};
+    if (held.current) for (const k in held.current) out[k] = held.current[k].value;
+    for (const k in queue.current) out[k] = queue.current[k].value;
+    return out;
+  }
+  function overlay(data) {
+    return overlaySharedSaves(data, values());
+  }
+  function recover() {
+    if (!held.current) return;
+    const h2 = held.current;
+    held.current = null;
+    for (const k in h2) {
+      if (queue.current[k] || !h2[k]) continue;
+      queue.current[k] = { value: h2[k].value, base: h2[k].base, hasBase: !!h2[k].hasBase, seq: 1 };
+    }
+    persist();
+    setTimeout(() => {
+      for (const k in queue.current) attempt(k);
+    }, 0);
+  }
+  function update(key, value, opts) {
+    const e = queue.current[key] || (held.current && held.current[key] ? { value: held.current[key].value, base: held.current[key].base, hasBase: !!held.current[key].hasBase, seq: 0 } : null);
+    if (held.current && held.current[key]) {
+      delete held.current[key];
+      if (!Object.keys(held.current).length) held.current = null;
+    }
+    if (e && e.debounce) clearTimeout(e.debounce);
+    if (e && e.retry) clearTimeout(e.retry);
+    let next = value;
+    if (e && sharedKeyParts(key).kind === "show") {
+      next = { fields: { ...e.value && e.value.fields || {}, ...value.fields || {} } };
+      const row = e.value && e.value.row || value.row;
+      if (row) next.row = row;
+    }
+    const hasBaseArg = !!opts && opts.base !== void 0 && opts.base !== null;
+    queue.current[key] = {
+      ...e || {},
+      value: next,
+      base: e ? e.base : hasBaseArg ? opts.base : null,
+      hasBase: e ? !!e.hasBase : hasBaseArg,
+      seq: (e && e.seq || 0) + 1,
+      retry: null,
+      debounce: setTimeout(() => attempt(key), opts && opts.delay || 350)
+    };
+    persist();
+  }
+  function waiting(key) {
+    const e = queue.current[key];
+    return !!(e && e.value && e.value.row);
+  }
+  function attempt(key) {
+    const e = queue.current[key];
+    if (!e) return;
+    if (e.inFlight) {
+      if (e.inFlightSince && Date.now() - e.inFlightSince > SUPABASE_CALL_TIMEOUT_MS * 3) {
+        queue.current[key] = { ...e, inFlight: false, inFlightSince: null };
+      } else return;
+    }
+    const sent = queue.current[key];
+    if (sent.debounce) clearTimeout(sent.debounce);
+    queue.current[key] = { ...sent, inFlight: true, inFlightSince: Date.now(), debounce: null };
+    envRef.current.onSaving();
+    sharedSaveCall(key, sent.value, sent.base, sent.hasBase, waiting).then((res) => {
+      const c = queue.current[key];
+      if (!c) return;
+      if (res.wait) {
+        queue.current[key] = { ...c, inFlight: false, retry: setTimeout(() => attempt(key), 1500) };
+        return;
+      }
+      envRef.current.onSaved();
+      if (res.drop || c.seq === sent.seq) {
+        delete queue.current[key];
+        if (!res.drop && res.written !== void 0 && stableStringify(res.written) !== stableStringify(sent.value)) {
+          envRef.current.onMerged(key, res.written);
+        }
+      } else {
+        const nextValue = sharedKeyParts(key).kind === "show" ? { fields: c.value && c.value.fields || {} } : c.value;
+        queue.current[key] = { ...c, value: nextValue, base: sent.value, hasBase: true, inFlight: false, retryCount: 0 };
+        attempt(key);
+      }
+      persist();
+    }).catch((err) => {
+      envRef.current.onFailed(err);
+      const c = queue.current[key];
+      if (c) {
+        const n = (c.retryCount || 0) + 1;
+        queue.current[key] = { ...c, inFlight: false, retryCount: n, retry: setTimeout(() => attempt(key), nextRetryDelay(n)) };
+      }
+      persist();
+    });
+  }
+  function hasPending() {
+    return Object.keys(queue.current).length > 0;
+  }
+  function retryAll() {
+    for (const k in queue.current) {
+      const e = queue.current[k];
+      if (!e) continue;
+      if (e.retry) clearTimeout(e.retry);
+      if (e.debounce) clearTimeout(e.debounce);
+      queue.current[k] = { ...e, retry: null, debounce: null };
+      attempt(k);
+    }
+  }
+  return { update, overlay, recover, hasPending, retryAll, values };
 }
 function App() {
   const [allSongs, setSongs] = useState(null);
@@ -2965,14 +3208,41 @@ function App() {
       }
     }
   }, [isBeta]);
-  const defsSaveTimer = useRef(null);
-  const defsRetryTimer = useRef(null);
-  const defsSavePending = useRef(false);
-  const defsRetryCount = useRef(0);
-  const viewsSaveTimer = useRef(null);
-  const viewsRetryTimer = useRef(null);
-  const viewsSavePending = useRef(false);
-  const viewsRetryCount = useRef(0);
+  const shared = useSharedSaves({
+    onSaving: () => setSaveState("saving"),
+    onSaved: () => reportSaveSuccess(),
+    onFailed: (err) => reportSaveFailure(err),
+    // A save that picked up another phone's changes: show the combined
+    // value (only called when nothing newer is waiting on this phone).
+    onMerged: (key, written) => {
+      const { kind, id } = sharedKeyParts(key);
+      if (kind === "sets") {
+        setSetlists((prev) => prev.map((sl) => sl.id === id ? { ...sl, sets: written } : sl));
+      } else if (kind === "config") {
+        sharedVals.current[id] = written;
+        if (id === "views") setViews(written);
+        else if (id === "sectionDefs") setSectionDefs(written);
+        else if (id === "tags") setKnownTags(written);
+        else if (id === "originalsOrder") setOriginalsOrder(written);
+        else if (id === "defaultAutoMoved") setDefaultAutoMoved(written);
+      }
+    }
+  });
+  const sharedVals = useRef({});
+  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved };
+  function changeShared(key, fn) {
+    const prev = sharedVals.current[key];
+    const next = fn(prev);
+    if (next === prev || next === void 0) return;
+    sharedVals.current[key] = next;
+    if (key === "views") setViews(next);
+    else if (key === "sectionDefs") setSectionDefs(next);
+    else if (key === "tags") setKnownTags(next);
+    else if (key === "originalsOrder") setOriginalsOrder(next);
+    else if (key === "defaultAutoMoved") setDefaultAutoMoved(next);
+    if (!loaded) return;
+    shared.update("config:" + key, next, { base: prev === void 0 ? null : prev });
+  }
   const general = useGeneralTodos({
     onSaving: () => setSaveState("saving"),
     onSaved: () => reportSaveSuccess(),
@@ -3239,58 +3509,11 @@ function App() {
     }
     orderSaveTimer.current = setTimeout(attempt, 350);
   }
-  const setlistSaveTimers = useRef({});
-  const setlistSavePending = useRef(false);
-  function runSetlistSave(key, doCall) {
-    const entry = setlistSaveTimers.current[key] || {};
-    setlistSaveTimers.current[key] = entry;
-    setlistSavePending.current = true;
-    if (entry.debounce) clearTimeout(entry.debounce);
-    if (entry.retry) clearTimeout(entry.retry);
-    let attempts = 0;
-    function anyPending() {
-      return Object.values(setlistSaveTimers.current).some((e) => e && e.active);
-    }
-    function attempt() {
-      entry.active = true;
-      setSaveState("saving");
-      doCall().then(() => {
-        entry.active = false;
-        reportSaveSuccess();
-        if (!anyPending()) setlistSavePending.current = false;
-      }).catch((err) => {
-        reportSaveFailure(err);
-        attempts += 1;
-        entry.retry = setTimeout(attempt, nextRetryDelay(attempts));
-      });
-    }
-    entry.attemptFn = attempt;
-    entry.debounce = setTimeout(attempt, 350);
-  }
-  function scheduleSetlistSave(setlist) {
-    runSetlistSave("meta:" + setlist.id, () => saveSetlistRemote(setlist));
+  function scheduleSetlistFieldsSave(id, fields, row) {
+    shared.update("show:" + id, row ? { fields, row } : { fields });
   }
   function scheduleSetlistSetsSave(id, sets, prevSets) {
-    const key = "sets:" + id;
-    const entry = setlistSaveTimers.current[key] || (setlistSaveTimers.current[key] = {});
-    if (entry.base === void 0) entry.base = prevSets || null;
-    entry.latestSets = sets;
-    const run = () => {
-      const base = entry.base;
-      return saveSetlistSetsRemote(id, sets, base).then((written) => {
-        entry.base = sets;
-        if (entry.latestSets === sets && written && !sameList(written, sets)) {
-          setSetlists((prev) => prev.map((sl) => sl.id === id ? { ...sl, sets: written } : sl));
-        }
-        if (entry.latestSets === sets) entry.base = void 0;
-      });
-    };
-    runSetlistSave(key, () => {
-      const p = (entry.chain || Promise.resolve()).catch(() => {
-      }).then(run);
-      entry.chain = p;
-      return p;
-    });
+    shared.update("sets:" + id, sets, { base: prevSets || null });
   }
   useEffect(() => {
     let cancelled = false;
@@ -3315,7 +3538,7 @@ function App() {
         if (cacheRaw) {
           const cp = JSON.parse(cacheRaw);
           if (cp && Array.isArray(cp.songs) && cp.songs.length && cp.sectionDefs && cp.views) {
-            const cd = { ...cp, songs: cp.songs.map(normalizeSong) };
+            const cd = shared.overlay({ ...cp, songs: cp.songs.map(normalizeSong) });
             if (!cancelled) {
               setIsBeta(!!cd.isBeta);
               setSongs(songsWithLocalEdits(cd.songs));
@@ -3371,7 +3594,7 @@ function App() {
       } catch (e) {
       }
       try {
-        const data = await loadAllData();
+        const data = shared.overlay(await loadAllData());
         if (cancelled) return;
         if (data.dataVersion != null) dataVersionRef.current = data.dataVersion;
         setIsBeta(!!data.isBeta);
@@ -3379,6 +3602,7 @@ function App() {
         setSongs(songsWithLocalEdits(data.songs));
         recoverHeldEdits(data.songs);
         general.applyServer(data.memberTodos || null, !data.offline);
+        if (!data.offline) shared.recover();
         autoDriveScanSoon();
         purgeOldDeletedSongs(data.songs);
         setSectionOrder(data.sectionOrder);
@@ -3484,9 +3708,7 @@ function App() {
     }
     if (general.hasPending()) return true;
     if (orderSavePending.current) return true;
-    if (setlistSavePending.current) return true;
-    if (defsSavePending.current) return true;
-    if (viewsSavePending.current) return true;
+    if (shared.hasPending()) return true;
     if (lastSaveSuccessAt.current && Date.now() - lastSaveSuccessAt.current < POST_SAVE_SYNC_COOLDOWN_MS) return true;
     return false;
   }
@@ -3500,7 +3722,7 @@ function App() {
     setRefreshing(true);
     if (isManual) setManualRefreshing(true);
     try {
-      const data = await loadAllData();
+      const data = shared.overlay(await loadAllData());
       if (data.noChange) {
         if (data.dataVersion != null) dataVersionRef.current = data.dataVersion;
         reportSyncSuccess();
@@ -3522,6 +3744,7 @@ function App() {
       const songsWithPendingApplied = songsWithLocalEdits(data.songs);
       recoverHeldEdits(data.songs);
       general.applyServer(data.memberTodos || null, !data.offline);
+      if (!data.offline) shared.recover();
       autoDriveScanSoon();
       const nextSetlists = Array.isArray(data.setlists) ? data.setlists : [];
       const nextDefaultId = data.defaultSetlistId && nextSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
@@ -3785,24 +4008,7 @@ function App() {
         });
       }
     }
-    for (const key in setlistSaveTimers.current) {
-      const entry = setlistSaveTimers.current[key];
-      if (entry && entry.retry && entry.attemptFn) {
-        clearTimeout(entry.retry);
-        entry.retry = null;
-        entry.attemptFn();
-      }
-    }
-    if (defsRetryTimer.current) {
-      clearTimeout(defsRetryTimer.current);
-      defsRetryTimer.current = null;
-      attemptDefsSave();
-    }
-    if (viewsRetryTimer.current) {
-      clearTimeout(viewsRetryTimer.current);
-      viewsRetryTimer.current = null;
-      attemptViewsSave();
-    }
+    shared.retryAll();
   }
   useEffect(() => {
     function handleBeforeUnload(e) {
@@ -3821,6 +4027,7 @@ function App() {
           attemptSongSaveFor(id);
         }
       }
+      shared.retryAll();
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
     window.addEventListener("pagehide", handlePageHide);
@@ -3853,50 +4060,6 @@ function App() {
       window.removeEventListener("focus", handleOnline);
     };
   }, [loaded]);
-  function attemptDefsSave() {
-    if (defsRetryTimer.current) {
-      clearTimeout(defsRetryTimer.current);
-      defsRetryTimer.current = null;
-    }
-    setSaveState("saving");
-    saveSectionDefsRemote(sectionDefsRef.current).then(() => {
-      reportSaveSuccess();
-      defsSavePending.current = false;
-      defsRetryCount.current = 0;
-    }).catch((err) => {
-      reportSaveFailure(err);
-      defsRetryCount.current += 1;
-      defsRetryTimer.current = setTimeout(attemptDefsSave, nextRetryDelay(defsRetryCount.current));
-    });
-  }
-  function scheduleDefsSave() {
-    if (!loaded) return;
-    defsSavePending.current = true;
-    if (defsSaveTimer.current) clearTimeout(defsSaveTimer.current);
-    defsSaveTimer.current = setTimeout(attemptDefsSave, 300);
-  }
-  function attemptViewsSave() {
-    if (viewsRetryTimer.current) {
-      clearTimeout(viewsRetryTimer.current);
-      viewsRetryTimer.current = null;
-    }
-    setSaveState("saving");
-    saveViewsRemote(viewsRef.current).then(() => {
-      reportSaveSuccess();
-      viewsSavePending.current = false;
-      viewsRetryCount.current = 0;
-    }).catch((err) => {
-      reportSaveFailure(err);
-      viewsRetryCount.current += 1;
-      viewsRetryTimer.current = setTimeout(attemptViewsSave, nextRetryDelay(viewsRetryCount.current));
-    });
-  }
-  function scheduleViewsSave() {
-    if (!loaded) return;
-    viewsSavePending.current = true;
-    if (viewsSaveTimer.current) clearTimeout(viewsSaveTimer.current);
-    viewsSaveTimer.current = setTimeout(attemptViewsSave, 300);
-  }
   function updateSong(id, patch) {
     if (!isUndoRedoRef.current) {
       var currentSong = songsRef.current && songsRef.current.find(function(s) {
@@ -4408,8 +4571,7 @@ function App() {
     return true;
   }
   function saveOriginalsOrder(order) {
-    setOriginalsOrder(order);
-    supabaseCall("saveOriginalsOrder", () => saveOriginalsOrderToSupabase(order));
+    changeShared("originalsOrder", () => order);
   }
   function reorderOriginals(next, prev, movedIds) {
     const ids = movedIds || [];
@@ -4444,12 +4606,20 @@ function App() {
     setActiveSetlistId(id);
     savePersonalActiveSetlist(id);
   }
-  function saveSetlistMeta(next) {
-    setSetlists((prev) => {
-      const exists = prev.some((sl) => sl.id === next.id);
-      return exists ? prev.map((sl) => sl.id === next.id ? { ...sl, ...next } : sl) : [...prev, next];
+  function saveSetlistMeta(id, fields, nextSets) {
+    const cur = setlistsRef.current.find((sl) => sl.id === id);
+    if (!cur) return;
+    const changed = {};
+    SETLIST_DETAIL_FIELDS.forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(fields, k) && (fields[k] || "") !== (cur[k] || "")) changed[k] = fields[k] || "";
     });
-    scheduleSetlistSave(next);
+    const setsChanged = nextSets && !sameList(nextSets, cur.sets);
+    if (!Object.keys(changed).length && !setsChanged) return;
+    const next = { ...cur, ...changed, ...setsChanged ? { sets: nextSets } : {} };
+    setlistsRef.current = setlistsRef.current.map((sl) => sl.id === id ? next : sl);
+    setSetlists((prev) => prev.map((sl) => sl.id === id ? { ...sl, ...changed, ...setsChanged ? { sets: nextSets } : {} } : sl));
+    if (Object.keys(changed).length) scheduleSetlistFieldsSave(id, changed);
+    if (setsChanged) scheduleSetlistSetsSave(id, nextSets, cur.sets);
   }
   function createSetlist({ venue, date, notes, copyFrom, copyFromId, setCount, breakMin }) {
     const id = uid();
@@ -4459,7 +4629,7 @@ function App() {
     const sets = normalizeSets(applySetShape(seedSets, setCount || seedSets.length, breakMin || 0));
     const next = { id, name: venue || "New Show", venue: venue || "", date: date || "", notes: notes || "", sets };
     setSetlists((prev) => [...prev, next]);
-    scheduleSetlistSave(next);
+    scheduleSetlistFieldsSave(id, {}, next);
     selectSetlist(id);
   }
   function removeSetlist(id) {
@@ -4483,7 +4653,7 @@ function App() {
       if (next) setBandDefaultSetlist(next.id);
       else setDefaultSetlistId(null);
     }
-    setSetlistDeletedRemote(id, deletedAt, deletedBy).catch((err) => console.error("deleteSetlist failed", err));
+    shared.update("deleted:" + id, { deletedAt, deletedBy });
   }
   function restoreShow(id, reopen) {
     const sl = deletedSetlists.find((x) => x.id === id);
@@ -4493,7 +4663,7 @@ function App() {
     setSetlists((prev) => prev.some((x) => x.id === id) ? prev : [...prev, live]);
     setDeletedSetlists((prev) => prev.filter((x) => x.id !== id));
     if (reopen) selectSetlist(id);
-    setSetlistDeletedRemote(id, null, null).catch((err) => console.error("restoreSetlist failed", err));
+    shared.update("deleted:" + id, { deletedAt: null, deletedBy: null });
   }
   const purgedShowsRef = useRef(false);
   function purgeOldDeletedShows(list) {
@@ -4516,16 +4686,14 @@ function App() {
       setActiveSetlistId(id);
       savePersonalActiveSetlist(id);
     }
-    setDefaultSetlistRemote(id).catch((err) => console.error("setDefaultSetlist failed", err));
+    shared.update("default:", id);
     if (!(opts && opts.auto)) {
       const sl = setlists.find((x) => x.id === id);
       if (sl && isPastShow(sl, Date.now()) && !defaultAutoMoved.includes(id)) markDefaultAutoMoved(id);
     }
   }
   function markDefaultAutoMoved(id) {
-    const next = [...defaultAutoMoved.filter((x) => x !== id), id].slice(-50);
-    setDefaultAutoMoved(next);
-    saveDefaultAutoMovedRemote(next).catch((err) => console.error("saveDefaultAutoMoved failed", err));
+    changeShared("defaultAutoMoved", (prev) => [...(prev || []).filter((x) => x !== id), id].slice(-50));
   }
   const sessionSinceRef = useRef(Date.now());
   const hiddenAtRef = useRef(null);
@@ -4575,60 +4743,51 @@ function App() {
     savePersonalActiveView(vid);
   }
   function renameView(vid, name) {
-    setViews((prev) => ({ ...prev, [vid]: { ...prev[vid], name } }));
-    scheduleViewsSave();
+    changeShared("views", (prev) => ({ ...prev, [vid]: { ...prev[vid], name } }));
   }
   function reorderActiveView(newOrder) {
-    setViews((prev) => {
+    changeShared("views", (prev) => {
       const kept = (prev[activeViewId].visibleSections || []).filter((id) => RETIRED_SECTION_IDS.has(id) && !newOrder.includes(id));
       return { ...prev, [activeViewId]: { ...prev[activeViewId], visibleSections: [...newOrder, ...kept] } };
     });
-    scheduleViewsSave();
   }
   function hideSectionFromActiveView(id) {
-    setViews((prev) => {
+    changeShared("views", (prev) => {
       const v = prev[activeViewId];
       return { ...prev, [activeViewId]: { ...v, visibleSections: v.visibleSections.filter((x) => x !== id) } };
     });
-    scheduleViewsSave();
   }
   function showSectionInActiveView(id) {
-    setViews((prev) => {
+    changeShared("views", (prev) => {
       const v = prev[activeViewId];
       if (v.visibleSections.includes(id)) return prev;
       return { ...prev, [activeViewId]: { ...v, visibleSections: [...v.visibleSections, id] } };
     });
-    scheduleViewsSave();
   }
   function addSection(kind, label) {
     const id = "custom_" + uid();
     const def = kind === "textarea" ? { id, label, type: "textarea" } : { id, label, type: "text", layout: "inline" };
-    setSectionDefs((prev) => [...prev, def]);
-    scheduleDefsSave();
-    setViews((prev) => {
+    changeShared("sectionDefs", (prev) => [...prev, def]);
+    changeShared("views", (prev) => {
       const next = {};
       Object.entries(prev).forEach(([vid, v]) => {
         next[vid] = { ...v, visibleSections: [...v.visibleSections, id] };
       });
       return next;
     });
-    scheduleViewsSave();
   }
   function renameSection(id, label) {
-    setSectionDefs((prev) => prev.map((d) => d.id === id ? { ...d, label } : d));
-    scheduleDefsSave();
+    changeShared("sectionDefs", (prev) => prev.map((d) => d.id === id ? { ...d, label } : d));
   }
   function deleteSection(id) {
-    setSectionDefs((prev) => prev.filter((d) => d.id !== id));
-    scheduleDefsSave();
-    setViews((prev) => {
+    changeShared("sectionDefs", (prev) => prev.filter((d) => d.id !== id));
+    changeShared("views", (prev) => {
       const next = {};
       Object.entries(prev).forEach(([vid, v]) => {
         next[vid] = { ...v, visibleSections: v.visibleSections.filter((x) => x !== id) };
       });
       return next;
     });
-    scheduleViewsSave();
   }
   const byTitle = (a, b) => a.title.localeCompare(b.title, void 0, { sensitivity: "base" });
   const searchGroups = useMemo(() => {
@@ -5004,11 +5163,7 @@ function App() {
       onRedo: performRedo,
       knownTags,
       onTagsChange: (newTag) => {
-        setKnownTags((prev) => {
-          const next = prev.includes(newTag) ? prev : [...prev, newTag];
-          supabaseCall("saveTags", () => saveTagsToSupabase(next));
-          return next;
-        });
+        changeShared("tags", (prev) => (prev || []).includes(newTag) ? prev : [...prev || [], newTag]);
       }
     }
   ), showSetlistSwitch && /* @__PURE__ */ h(
@@ -5061,14 +5216,12 @@ function App() {
       onSave: (fields) => {
         if (showSetlistEdit === "edit" && activeSetlist) {
           const nextSets = normalizeSets(applySetShape(activeSetlist.sets, fields.setCount, fields.breakMin));
-          saveSetlistMeta({
-            ...activeSetlist,
+          saveSetlistMeta(activeSetlist.id, {
             venue: fields.venue,
             date: fields.date,
             notes: fields.notes,
-            name: fields.venue || activeSetlist.name,
-            sets: nextSets
-          });
+            name: fields.venue || activeSetlist.name
+          }, nextSets);
           if (fields.isDefault && defaultSetlistId !== activeSetlist.id) {
             setBandDefaultSetlist(activeSetlist.id);
           }
