@@ -1143,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta8";
+const APP_VERSION = "2.3.0-beta9";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1392,6 +1392,9 @@ async function loadAllDataFromSupabase() {
     // Each show's start time and show length (2.3.0-beta8), { <showId>: { startMin, lengthMin } } in minutes.
     // A config row, not setlists columns: no database change (setlists has no free JSONB field).
     showTimes: configMap.showTimes && typeof configMap.showTimes === "object" && !Array.isArray(configMap.showTimes) ? configMap.showTimes : {},
+    // Each recording's length in seconds by Drive file id (2.3.0-beta9; 0 = can't be read), filled in the
+    // background by readRecordingLengths. A config row: no song rows are rewritten for it.
+    recordingLengths: configMap.recordingLengths && typeof configMap.recordingLengths === "object" && !Array.isArray(configMap.recordingLengths) ? configMap.recordingLengths : {},
     sectionOrder,
     songOrder,
     sectionDefs: configMap.sectionDefs || [],
@@ -1908,6 +1911,41 @@ function deleteRecordingFileRemote(payload) {
 }
 function renameDriveRecordingRemote(payload) {
   return gsCall("renameDriveRecording", payload);
+}
+const SONG_LENGTH_AUTO_MIN_SECS = 120;
+function recordingLengthSecs(link, recLens) {
+  const id = link && driveFileIdFromUrl(link.url);
+  const n = id && recLens ? Number(recLens[id]) : NaN;
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+function songLengthInfo(song, recLens) {
+  if (!song) return null;
+  const recs = Array.isArray(song.recording) ? song.recording.filter((l) => l && typeof l === "object") : [];
+  const pick = song.lengthPick;
+  const typed = Number(song.lengthTyped);
+  if (pick === "typed" && Number.isFinite(typed) && typed > 0) return { secs: typed, source: "typed" };
+  if (pick && pick !== "typed" && pick !== "auto") {
+    const r = recs.find((l) => l.id === pick);
+    const n = r ? recordingLengthSecs(r, recLens) : null;
+    if (n != null) return { secs: n, source: "take", take: r };
+  }
+  for (let i = recs.length - 1; i >= 0; i--) {
+    const n = recordingLengthSecs(recs[i], recLens);
+    if (n != null && n >= SONG_LENGTH_AUTO_MIN_SECS) return { secs: n, source: "auto", take: recs[i] };
+  }
+  return null;
+}
+function fmtLength(secs) {
+  const t = Math.round(secs);
+  return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+}
+function parseLengthText(text) {
+  const t = String(text || "").trim();
+  let m = t.match(/^(\d{1,2})[:.](\d{1,2})$/);
+  if (m && +m[2] < 60) return +m[1] * 60 + +m[2];
+  m = t.match(/^(\d{1,4})$/);
+  if (m && +m[1] > 0) return +m[1];
+  return null;
 }
 function driveFileIdFromUrl(url) {
   if (!url) return "";
@@ -2484,7 +2522,7 @@ function useGeneralTodos(env) {
   }
   return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
 }
-const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes" };
+const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes", recordingLengths: "recordingLengths" };
 function sharedKeyParts(key) {
   const i = key.indexOf(":");
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
@@ -2702,6 +2740,7 @@ function App() {
   const [deletedSetlists, setDeletedSetlists] = useState([]);
   const [defaultAutoMoved, setDefaultAutoMoved] = useState([]);
   const [showTimes, setShowTimes] = useState({});
+  const [recordingLengths, setRecordingLengths] = useState({});
   const [serverLoaded, setServerLoaded] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dupFromId, setDupFromId] = useState(null);
@@ -3149,11 +3188,12 @@ function App() {
         else if (id === "originalsOrder") setOriginalsOrder(written);
         else if (id === "defaultAutoMoved") setDefaultAutoMoved(written);
         else if (id === "showTimes") setShowTimes(written || {});
+        else if (id === "recordingLengths") setRecordingLengths(written || {});
       }
     }
   });
   const sharedVals = useRef({});
-  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes };
+  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes, recordingLengths };
   function changeShared(key, fn) {
     const prev = sharedVals.current[key];
     const next = fn(prev);
@@ -3165,6 +3205,7 @@ function App() {
     else if (key === "originalsOrder") setOriginalsOrder(next);
     else if (key === "defaultAutoMoved") setDefaultAutoMoved(next);
     else if (key === "showTimes") setShowTimes(next || {});
+    else if (key === "recordingLengths") setRecordingLengths(next || {});
     if (!loaded) return;
     shared.update("config:" + key, next, { base: prev === void 0 ? null : prev });
   }
@@ -3537,6 +3578,7 @@ function App() {
         setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
         setDefaultAutoMoved(data.defaultAutoMoved || []);
         setShowTimes(data.showTimes || {});
+        setRecordingLengths(data.recordingLengths || {});
         purgeOldDeletedShows(data.deletedSetlists);
         if (!data.offline) setServerLoaded(true);
         const loadedDefaultId = data.defaultSetlistId && loadedSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
@@ -3683,6 +3725,7 @@ function App() {
       setDeletedSetlists(Array.isArray(data.deletedSetlists) ? data.deletedSetlists : []);
       setDefaultAutoMoved(data.defaultAutoMoved || []);
       setShowTimes(data.showTimes || {});
+      setRecordingLengths(data.recordingLengths || {});
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
           const prevShow = nextSetlists.find((sl) => sl.id === prevDefaultId);
@@ -4091,9 +4134,8 @@ function App() {
   }
   const songsById = useMemo(() => songs ? Object.fromEntries(songs.map((s) => [s.id, s])) : {}, [songs]);
   const songLengthSecs = (id) => {
-    const sg = songsById[id];
-    const n = sg ? Number(sg.lengthSec) : NaN;
-    return Number.isFinite(n) && n > 0 ? n : null;
+    const info = songLengthInfo(songsById[id], recordingLengths);
+    return info ? info.secs : null;
   };
   const activeSetlist = useMemo(
     () => setlists.find((s) => s.id === activeSetlistId) || null,
@@ -4581,6 +4623,42 @@ function App() {
       return out;
     });
   }
+  useEffect(() => {
+    if (!serverLoaded || typeof window !== "undefined" && window.__DEMO__) return;
+    let stop = false;
+    (async () => {
+      await new Promise((r) => setTimeout(r, 8e3));
+      const known = sharedVals.current.recordingLengths || {};
+      const ids = [];
+      (songsRef.current || []).forEach((sg) => (Array.isArray(sg.recording) ? sg.recording : []).forEach((l) => {
+        const id = l && driveFileIdFromUrl(l.url);
+        if (id && !(id in known) && !ids.includes(id)) ids.push(id);
+      }));
+      for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+      }
+      const todo = ids.slice(0, 24);
+      for (let i = 0; i < todo.length && !stop; i += 3) {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+        let res;
+        try {
+          res = await gsCall("readRecordingLengths", { fileIds: todo.slice(i, i + 3) }, 9e4);
+        } catch (e) {
+          break;
+        }
+        if (stop || !res) break;
+        const add = { ...res.lengths || {} };
+        Object.keys(res.unread || {}).forEach((k) => {
+          if (!/timed? ?out|service|temporar|rate/i.test(res.unread[k])) add[k] = 0;
+        });
+        if (Object.keys(add).length) changeShared("recordingLengths", (prev) => ({ ...prev || {}, ...add }));
+      }
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [serverLoaded]);
   function removeSetlist(id) {
     if (setlists.length <= 1) return;
     const sl = setlists.find((x) => x.id === id);
@@ -5064,6 +5142,7 @@ function App() {
   ), openSong && /* @__PURE__ */ h(
     SongDetail,
     {
+      recLens: recordingLengths,
       duplicateTitle: !!openSong && isDuplicateSongTitle(songs, openSong),
       song: openSong,
       onChange: (patch) => updateSong(openSong.id, patch),
@@ -11104,6 +11183,7 @@ function FloatMenu({ anchor, header, items, onClose, lift }) {
 let titleMeasure = null;
 function SongDetail({
   song,
+  recLens,
   duplicateTitle,
   onChange,
   onFieldBlur,
@@ -11223,8 +11303,15 @@ function SongDetail({
   const [menu, setMenu] = useState(null);
   const showRowRef = useRef(null);
   const lengthRowRef = useRef(null);
-  const [demoLen, setDemoLen] = useState("5:02");
-  const [demoLenSrc, setDemoLenSrc] = useState("auto");
+  const lenInfo = songLengthInfo(song, recLens);
+  const lenSrc = lenInfo ? lenInfo.source === "take" ? lenInfo.take && lenInfo.take.name || "take" : lenInfo.source : "";
+  const [typingLen, setTypingLen] = useState(null);
+  const commitLen = () => {
+    if (typingLen === null) return;
+    const secs = parseLengthText(typingLen);
+    setTypingLen(null);
+    if (secs != null) onChange({ lengthPick: "typed", lengthTyped: secs });
+  };
   const tabBarRef = useRef(null);
   const [tabBarH, setTabBarH] = useState(36);
   useLayoutEffect(() => {
@@ -11377,7 +11464,7 @@ function SongDetail({
         hideAddLink: isRecording,
         hideInternalButtons: true
       }
-    )) : linksArr.map((l, i) => /* @__PURE__ */ h("a", { key: l.id, href: l.url, target: "_blank", rel: "noopener noreferrer", style: { ...styles.attachItem, ...i ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("div", { style: styles.attachItemIcon }, /* @__PURE__ */ h(Icon, { name: isRecording ? "mic" : "externalLink", size: 14, color: "var(--gold)" })), /* @__PURE__ */ h("div", { style: styles.attachItemText }, /* @__PURE__ */ h("div", { style: styles.attachItemName }, l.name || l.url)), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 14, color: "var(--dim)" }))), actions.map((a, i) => /* @__PURE__ */ h("button", { key: a.key, onClick: a.onClick, style: { ...styles.attachAddRow, ...i || linksArr.length || editing ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("span", { style: styles.attachAddIcon }, /* @__PURE__ */ h(Icon, { name: a.icon, size: 16, color: "var(--gold)" })), a.label))));
+    )) : linksArr.map((l, i) => /* @__PURE__ */ h("a", { key: l.id, href: l.url, target: "_blank", rel: "noopener noreferrer", style: { ...styles.attachItem, ...i ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("div", { style: styles.attachItemIcon }, /* @__PURE__ */ h(Icon, { name: isRecording ? "mic" : "externalLink", size: 14, color: "var(--gold)" })), /* @__PURE__ */ h("div", { style: styles.attachItemText }, /* @__PURE__ */ h("div", { style: styles.attachItemName }, l.name || l.url)), isRecording && recordingLengthSecs(l, recLens) != null && /* @__PURE__ */ h("span", { style: { fontFamily: "var(--mono)", fontSize: 12, color: "var(--dim)", flexShrink: 0, marginRight: 6 }, "data-rec-length": "" }, fmtLength(recordingLengthSecs(l, recLens))), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 14, color: "var(--dim)" }))), actions.map((a, i) => /* @__PURE__ */ h("button", { key: a.key, onClick: a.onClick, style: { ...styles.attachAddRow, ...i || linksArr.length || editing ? styles.attachItemLine : {} } }, /* @__PURE__ */ h("span", { style: styles.attachAddIcon }, /* @__PURE__ */ h(Icon, { name: a.icon, size: 16, color: "var(--gold)" })), a.label))));
   }
   function sectionMenuItems(id, def) {
     const close = () => setMenu(null);
@@ -11595,7 +11682,27 @@ function SongDetail({
       const rowStyle = inCard ? { ...styles.secLineRow, padding: "0 12px", height: 42 } : styles.secLineRow;
       const nameStyle = inCard ? { ...styles.secLineName, flex: "0 0 114px" } : styles.secLineName;
       const show = setNames && setNames.length > 0 && /* @__PURE__ */ h("div", { ref: showRowRef, style: { ...rowStyle, ...menu && menu.show ? styles.secLifted : {} }, "data-show-row": "" }, /* @__PURE__ */ h("span", { style: nameStyle }, "Show"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ show: true }), style: { ...styles.secShowBtn, minWidth: 0, maxWidth: "100%" }, "aria-label": "Which set" }, rowOpt === "d" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, songSetName ? songSetName + (setlistName ? " (" + setlistName + ")" : "") : "Not in show") : rowOpt === "b" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, songSetName ? (setlistName || "") + " \xB7 " + songSetName : "Not in show") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { flexShrink: 0 } }, songSetName || "Not in show"), songSetName && setlistName && /* @__PURE__ */ h("span", { style: GREY }, setlistName)), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)", style: { flexShrink: 0 } })));
-      const len = /* @__PURE__ */ h("div", { ref: lengthRowRef, style: { ...rowStyle, ...inCard ? { borderTop: "0.5px solid var(--line)" } : null, ...menu && menu.length ? styles.secLifted : {} }, "data-length-row": "" }, /* @__PURE__ */ h("span", { style: nameStyle }, "Length"), /* @__PURE__ */ h("button", { onClick: () => setMenu({ length: true }), style: styles.secShowBtn, "aria-label": "Song length" }, rowOpt === "d" ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, demoLen + " (" + demoLenSrc + ")") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", null, demoLen), /* @__PURE__ */ h("span", { style: { ...GREY, maxWidth: 150 } }, demoLenSrc)), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" })));
+      const len = /* @__PURE__ */ h("div", { ref: lengthRowRef, style: { ...rowStyle, ...inCard ? { borderTop: "0.5px solid var(--line)" } : null, ...menu && menu.length ? styles.secLifted : {} }, "data-length-row": "" }, /* @__PURE__ */ h("span", { style: nameStyle }, "Length"), typingLen !== null ? /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ h(
+        "input",
+        {
+          autoFocus: true,
+          value: typingLen,
+          "aria-label": "Type a length",
+          inputMode: "text",
+          onFocus: (e) => e.target.select(),
+          onChange: (e) => setTypingLen(e.target.value),
+          onBlur: commitLen,
+          onKeyDown: (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            } else if (e.key === "Escape") {
+              setTypingLen(null);
+            }
+          },
+          style: { width: 84, fontSize: 16, fontFamily: "var(--mono)", color: "var(--text)", background: "var(--surface-raised)", border: "1px solid var(--gold)", borderRadius: 8, padding: "4px 8px", textAlign: "right" }
+        }
+      ), /* @__PURE__ */ h("span", { style: { fontSize: 13, color: "var(--dim)" } }, "m:ss")) : /* @__PURE__ */ h("button", { onClick: () => setMenu({ length: true }), style: styles.secShowBtn, "aria-label": "Song length" }, lenInfo ? /* @__PURE__ */ h("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, fmtLength(lenInfo.secs) + " (" + lenSrc + ")") : /* @__PURE__ */ h("span", { style: { color: "var(--dim)" } }, "None"), /* @__PURE__ */ h(Icon, { name: "upDown", size: 14, color: "var(--dim)" })));
       return inCard ? /* @__PURE__ */ h("div", { style: { background: "var(--surface-raised)", borderRadius: 12, margin: "4px 14px", overflow: "hidden" } }, show, len) : /* @__PURE__ */ h(React.Fragment, null, show, len);
     })(), activeTab === "overview" && /* @__PURE__ */ h("div", { style: { ...styles.secLineRow, height: "auto", minHeight: 30, flexWrap: "wrap", rowGap: 4, paddingTop: (song.tags || []).length ? 3 : 0, paddingBottom: (song.tags || []).length ? 3 : 0 }, "data-tags-row": "" }, /* @__PURE__ */ h("span", { style: styles.secLineName }, "Tags"), (song.tags || []).map((tag) => /* @__PURE__ */ h("span", { key: tag, style: styles.tagChip }, tag)), /* @__PURE__ */ h("button", { onClick: () => setShowTagPicker(true), style: styles.tagAddBtn, "aria-label": "Add tag" }, /* @__PURE__ */ h(Icon, { name: "plus", size: 14, color: "var(--dim)" }))), hiddenSections.length > 0 && activeTab === "overview" && /* @__PURE__ */ h("div", { style: showHidden ? styles.secOpen : null, "data-hidden-sections": "" }, /* @__PURE__ */ h("div", { role: "button", onClick: () => setShowHidden((v) => !v), style: styles.secLabelRow }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: styles.secLabelText }, "Hidden (", hiddenSections.length, ")")), showHidden && /* @__PURE__ */ h("div", { style: styles.groupCard }, hiddenSections.map((id, i) => /* @__PURE__ */ h("div", { key: id, style: { ...styles.hiddenRow, ...i ? styles.hiddenRowLine : {} } }, /* @__PURE__ */ h("span", { style: styles.hiddenRowName }, secName(sectionDefsById[id])), /* @__PURE__ */ h("button", { onClick: () => onShowSection(id), style: styles.hiddenShowBtn }, "Show"))))))),
     menu && menu.id && sectionDefsById[menu.id] && /* @__PURE__ */ h(
@@ -11614,20 +11721,26 @@ function SongDetail({
       {
         anchor: lengthRowRef.current,
         items: [
-          { label: "Auto (newest full take)", checked: demoLenSrc === "auto", onClick: () => {
-            setMenu(null);
-            setDemoLen("5:02");
-            setDemoLenSrc("auto");
-          } },
-          ...(song.recording || []).slice(-6).map((r, i) => {
-            const l = ["4:48", "4:31", "4:55", "5:14", "5:02", "3:58"][i % 6];
+          (() => {
+            const auto = songLengthInfo({ recording: song.recording }, recLens);
+            const on = !lenInfo || lenInfo.source === "auto";
             return { node: /* @__PURE__ */ h("button", { role: "menuitem", onClick: () => {
               setMenu(null);
-              setDemoLen(l);
-              setDemoLenSrc(r.name || "take");
-            }, style: { ...styles.floatMenuItem, width: "100%" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.25 } }, r.name || "Recording"), /* @__PURE__ */ h("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, l), demoLenSrc === (r.name || "take") ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : /* @__PURE__ */ h("span", { style: { width: 18 } })) };
+              if (song.lengthPick && song.lengthPick !== "auto") onChange({ lengthPick: "auto" });
+            }, style: { ...styles.floatMenuItem, width: "100%" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, "Auto (newest full take)"), auto && /* @__PURE__ */ h("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, fmtLength(auto.secs)), on ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : /* @__PURE__ */ h("span", { style: { width: 18 } })) };
+          })(),
+          ...(song.recording || []).filter((r) => r && typeof r === "object").slice(-6).reverse().map((r) => {
+            const n = recordingLengthSecs(r, recLens);
+            const on = !!lenInfo && lenInfo.source === "take" && lenInfo.take && lenInfo.take.id === r.id;
+            return { node: /* @__PURE__ */ h("button", { role: "menuitem", disabled: n == null, onClick: () => {
+              setMenu(null);
+              if (n != null) onChange({ lengthPick: r.id });
+            }, style: { ...styles.floatMenuItem, width: "100%", ...n == null ? { opacity: 0.5 } : null } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.25 } }, r.name || "Recording"), /* @__PURE__ */ h("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, n != null ? fmtLength(n) : "\u2013"), on ? /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" }) : /* @__PURE__ */ h("span", { style: { width: 18 } })) };
           }),
-          { label: "Type a length\u2026", onClick: () => setMenu(null) }
+          { label: "Type a length\u2026", checked: !!lenInfo && lenInfo.source === "typed", onClick: () => {
+            setMenu(null);
+            setTypingLen(lenInfo ? fmtLength(lenInfo.secs) : "");
+          } }
         ],
         onClose: () => setMenu(null)
       }
