@@ -714,7 +714,7 @@
       var cl = caretLine(ta);
       var onTitle = cl >= 0 && /^#/.test(ta.value.split('\n')[cl] || '');
       var w = cl >= 0 && !onTitle ? wordAtCursor(ta) : '';
-      if (!w) { bar.hidden = true; barWord = ''; var a = scrollParent(ctx.el); if (a) a.style.scrollPaddingTop = ''; return; }
+      if (!w) { bar.hidden = true; barWord = ''; placeBar(bar); return; }
       bar.hidden = false;
       if (w !== barWord) {
         barWord = w;
@@ -762,10 +762,43 @@
       }
       return null;
     }
-    /** Keep the line being typed from hiding under the bar when the browser scrolls to the cursor. */
+    /** Keep the bar on screen and the line being typed from hiding under it.
+        When the keyboard opens, iOS slides the whole page up to show the cursor (the visible area's
+        offsetTop grows); the song tabs and the pinned bar slide up with it, under the status bar and
+        Dynamic Island ("cut off at the top", 2.3.0). So the bar is pushed down by however far the
+        top of the lyrics area is above the visible area (plus any safe-area inset), and only then;
+        otherwise it stays exactly where CSS puts it. Only the top edge is measured: the keyboard's
+        position (what broke in 2.0.8.1-beta1) isn't used. */
+    var safeProbe = null;
+    function safeTop() {
+      if (!safeProbe) {
+        safeProbe = document.createElement('div');
+        safeProbe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)';
+        document.body.appendChild(safeProbe);
+      }
+      return parseFloat(getComputedStyle(safeProbe).paddingTop) || 0;
+    }
+    function barShift(area) {
+      var vv = window.visualViewport;
+      var visibleTop = (vv ? vv.offsetTop : 0) + safeTop();
+      // Where the bar sticks: the area's top inside its border and padding (the song tabs sit in that padding).
+      var cs = getComputedStyle(area);
+      var edge = area.getBoundingClientRect().top + area.clientTop + (parseFloat(cs.paddingTop) || 0);
+      return Math.max(0, Math.round(visibleTop - edge));
+    }
     function placeBar(bar) {
-      var area = scrollParent(ctx.el);
-      if (area) area.style.scrollPaddingTop = bar.offsetHeight + 'px';
+      var area = scrollParent(ctx.el), slot = bar.parentElement;
+      var shift = area && !bar.hidden ? barShift(area) : 0;
+      if (slot) slot.style.top = shift ? shift + 'px' : '';
+      if (area) area.style.scrollPaddingTop = bar.hidden ? '' : (shift + bar.offsetHeight) + 'px';
+    }
+    function onViewportMove() {
+      var bar = ctx.el.querySelector('[data-wordbar]');
+      if (bar && !bar.hidden) placeBar(bar);
+    }
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('scroll', onViewportMove);
+      window.visualViewport.addEventListener('resize', onViewportMove);
     }
 
     /** The cursor moved: show the "#" of the title it's on (and hide the one it left), update the word bar. */
@@ -938,6 +971,11 @@
         flush();
         if (stopLive) { stopLive(); stopLive = null; }
         if (undo) clearTimeout(undo.timer);
+        if (window.visualViewport) {
+          window.visualViewport.removeEventListener('scroll', onViewportMove);
+          window.visualViewport.removeEventListener('resize', onViewportMove);
+        }
+        if (safeProbe && safeProbe.parentNode) safeProbe.parentNode.removeChild(safeProbe);
       },
       isBusy: function () {
         return !!(typing() || saving || structBusy || Object.keys(pending).length);

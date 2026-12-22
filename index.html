@@ -1143,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta10";
+const APP_VERSION = "2.3.0-beta11";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1882,8 +1882,13 @@ function saveConfigMergedRemote(key, mine, base) {
     return saveConfigMergedToSupabase(key, mine, base);
   });
 }
+function songsForDriveScan(songs) {
+  return (songs || []).filter(function(s) {
+    return s && !s.deletedAt;
+  });
+}
 function scanDriveLinksRemote(songs) {
-  const slim = (songs || []).map(function(s) {
+  const slim = songsForDriveScan(songs).map(function(s) {
     return { id: s.id, title: s.title, recording: s.recording || [] };
   });
   return gsCall("scanDriveLinks", { songs: slim }, 12e4);
@@ -4769,6 +4774,7 @@ function App() {
     setActiveViewId(vid);
     savePersonalActiveView(vid);
   }
+  const rowDetail = views && views[activeViewId] && ROW_DETAILS.some((d) => d.id === views[activeViewId].rowDetail) ? views[activeViewId].rowDetail : "features";
   function renameView(vid, name) {
     changeShared("views", (prev) => ({ ...prev, [vid]: { ...prev[vid], name } }));
   }
@@ -4904,7 +4910,7 @@ function App() {
       return todoDuplicateCopies(songs || [], general.lists && m && general.lists[m] || [], field);
     }
   };
-  return /* @__PURE__ */ h(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ h(TodoContext.Provider, { value: todoCtxValue }, /* @__PURE__ */ h("div", { style: styles.root }, /* @__PURE__ */ h(FontLoad, null), /* @__PURE__ */ h("style", null, spinCss + gestureCss), /* @__PURE__ */ h(
+  return /* @__PURE__ */ h(UploadContext.Provider, { value: uploadCtxValue }, /* @__PURE__ */ h(TodoContext.Provider, { value: todoCtxValue }, /* @__PURE__ */ h(RowDetailContext.Provider, { value: rowDetail }, /* @__PURE__ */ h("div", { style: styles.root }, /* @__PURE__ */ h(FontLoad, null), /* @__PURE__ */ h("style", null, spinCss + gestureCss), /* @__PURE__ */ h(
     TopBar,
     {
       isBeta,
@@ -5009,7 +5015,15 @@ function App() {
       },
       onClose: () => setShowDriveFolderSettings(false)
     }
-  ), showSettings && /* @__PURE__ */ h(SettingsScreen, { onClose: () => setShowSettings(false) }), showTodoScreen && currentPersonField && /* @__PURE__ */ h(
+  ), showSettings && /* @__PURE__ */ h(
+    SettingsScreen,
+    {
+      onClose: () => setShowSettings(false),
+      viewName: views[activeViewId] ? views[activeViewId].name : "",
+      rowDetail,
+      onRowDetail: (id) => changeShared("views", (prev) => prev && prev[activeViewId] ? { ...prev, [activeViewId]: { ...prev[activeViewId], rowDetail: id } } : prev)
+    }
+  ), showTodoScreen && currentPersonField && /* @__PURE__ */ h(
     AllSongsTodoScreen,
     {
       songs,
@@ -5305,7 +5319,7 @@ function App() {
       },
       onClose: () => setShowCopySheet(false)
     }
-  ), /* @__PURE__ */ h(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ h(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ h("div", { style: styles.toast }, toast))));
+  ), /* @__PURE__ */ h(UndoToast, { toast: undoToast, onUndo: undoFromToast, onDone: (id) => setUndoToast((t) => t && t.id === id ? null : t) }), /* @__PURE__ */ h(UploadToast, { uploads, onRetry: retryUpload, onRetryNow: retryUploadsNow, onDiscard: discardUpload, onSaveCopy: saveUploadCopy }), toast && /* @__PURE__ */ h("div", { style: styles.toast }, toast)))));
 }
 function ViewPickerModal({ views, currentViewId, onPick }) {
   return /* @__PURE__ */ h("div", { style: styles.modalBackdrop }, /* @__PURE__ */ h("div", { style: { ...styles.modalCard, ...styles.modalCardFixed } }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Who's viewing?"), /* @__PURE__ */ h("div", { style: styles.modalSubtitle }, "You can change this from the menu."), /* @__PURE__ */ h("div", { style: styles.viewPickerList }, VIEW_IDS.map((vid) => {
@@ -5378,9 +5392,8 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ h("option", { key: vid, value: vid }, views[vid].name) : null)
   )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
 }
-function SettingsScreen({ onClose }) {
-  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
-  const [accent, setAccent] = useState(getAccentId);
+function SettingsPage({ title, onBack, children, data }) {
+  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onBack);
   return /* @__PURE__ */ h(
     "div",
     {
@@ -5392,26 +5405,45 @@ function SettingsScreen({ onClose }) {
       },
       onTouchStart: handleSwipeStart,
       onPointerDown: handleSwipeStart,
-      "data-settings-screen": ""
+      ...data
     },
-    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Settings")),
-    /* @__PURE__ */ h("div", { style: styles.todoScreenBody }, /* @__PURE__ */ h("div", { style: styles.groupLabel }, "Color"), /* @__PURE__ */ h("div", { style: styles.groupCard }, ACCENT_COLORS.map((c, i) => /* @__PURE__ */ h(
-      "button",
-      {
-        key: c.id,
-        onClick: () => {
-          setAccentId(c.id);
-          setAccent(c.id);
-        },
-        style: { ...styles.settingsColorRow, ...i ? styles.settingsColorRowLine : {} },
-        "aria-pressed": accent === c.id,
-        "data-accent": c.id
-      },
-      /* @__PURE__ */ h("span", { style: { ...styles.settingsSwatch, background: c.hex } }),
-      /* @__PURE__ */ h("span", { style: styles.settingsColorName }, c.label),
-      accent === c.id && /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" })
-    ))))
+    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onBack, style: styles.todoScreenBack, "aria-label": title === "Settings" ? "Close" : "Back" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, title)),
+    /* @__PURE__ */ h("div", { style: styles.todoScreenBody }, children)
   );
+}
+function SettingsScreen({ onClose, viewName, rowDetail, onRowDetail }) {
+  const [accent, setAccent] = useState(getAccentId);
+  const [page, setPage] = useState(null);
+  const accentLabel = (ACCENT_COLORS.find((c) => c.id === accent) || ACCENT_COLORS[0]).label;
+  const detailLabel = (ROW_DETAILS.find((d) => d.id === rowDetail) || ROW_DETAILS[1]).label;
+  const row = (label, value, onClick, attr, line) => /* @__PURE__ */ h("button", { onClick, style: { ...styles.settingsColorRow, ...line ? styles.settingsColorRowLine : {} }, ...attr }, /* @__PURE__ */ h("span", { style: styles.settingsColorName }, label), /* @__PURE__ */ h("span", { style: styles.settingsValue }, value), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" }));
+  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h(SettingsPage, { title: "Settings", onBack: onClose, data: { "data-settings-screen": "" } }, /* @__PURE__ */ h("div", { style: styles.groupLabel }), /* @__PURE__ */ h("div", { style: styles.groupCard }, row("Color", accentLabel, () => setPage("color"), { "data-settings-open": "color" })), /* @__PURE__ */ h("div", { style: styles.groupLabel }, "Song List"), /* @__PURE__ */ h("div", { style: styles.groupCard }, row("Preview", detailLabel, () => setPage("showWithTitle"), { "data-settings-open": "showWithTitle" }))), page === "color" && /* @__PURE__ */ h(SettingsPage, { title: "Color", onBack: () => setPage(null), data: { "data-settings-page": "color" } }, /* @__PURE__ */ h("div", { style: styles.groupLabel }), /* @__PURE__ */ h("div", { style: styles.groupCard }, ACCENT_COLORS.map((c, i) => /* @__PURE__ */ h(
+    "button",
+    {
+      key: c.id,
+      onClick: () => {
+        setAccentId(c.id);
+        setAccent(c.id);
+      },
+      style: { ...styles.settingsColorRow, ...i ? styles.settingsColorRowLine : {} },
+      "aria-pressed": accent === c.id,
+      "data-accent": c.id
+    },
+    /* @__PURE__ */ h("span", { style: { ...styles.settingsSwatch, background: c.hex } }),
+    /* @__PURE__ */ h("span", { style: styles.settingsColorName }, c.label),
+    accent === c.id && /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" })
+  )))), page === "showWithTitle" && /* @__PURE__ */ h(SettingsPage, { title: "Preview", onBack: () => setPage(null), data: { "data-settings-page": "showWithTitle" } }, /* @__PURE__ */ h("div", { style: styles.groupLabel }, viewName ? "For " + viewName : ""), /* @__PURE__ */ h("div", { style: styles.groupCard }, ROW_DETAILS.map((d, k) => /* @__PURE__ */ h(
+    "button",
+    {
+      key: d.id,
+      onClick: () => onRowDetail(d.id),
+      style: { ...styles.settingsColorRow, ...k ? styles.settingsColorRowLine : {} },
+      "aria-pressed": rowDetail === d.id,
+      "data-row-detail": d.id
+    },
+    /* @__PURE__ */ h("span", { style: styles.settingsColorName }, d.label),
+    rowDetail === d.id && /* @__PURE__ */ h(Icon, { name: "check", size: 18, color: "var(--gold)" })
+  ))), /* @__PURE__ */ h("div", { style: styles.groupFooter }, "What shows with each song's title in the Setlist, All Songs and the Whole Show. Each member view has its own.")));
 }
 function OverviewTabs({ activeTab, counts, onPick, tight }) {
   return /* @__PURE__ */ h("div", { style: { ...styles.utabs, ...tight ? { marginBottom: 6 } : null }, role: "tablist" }, TABS.map((t) => {
@@ -5558,8 +5590,25 @@ function SaveIndicator({ state, compact, lastError }) {
     );
   return /* @__PURE__ */ h("span", { style: { ...base, opacity: 0 } }, "\xB7");
 }
+const ROW_DETAILS = [
+  { id: "none", label: "None" },
+  { id: "features", label: "Features" },
+  { id: "instrument", label: "Alex Instrument" },
+  { id: "key", label: "Key" },
+  { id: "bpm", label: "BPM" }
+];
+const RowDetailContext = React.createContext("features");
+function rowDetailText(song, detail) {
+  const t = (v) => String(v == null ? "" : v).replace(/\s*\n\s*/g, " ").trim();
+  if (detail === "features") return t(song.features) ? "Feat. " + t(song.features) : "";
+  if (detail === "instrument") return t(song.alexInstrument);
+  if (detail === "key") return t(song.key);
+  if (detail === "bpm") return t(song.tempo) ? t(song.tempo) + " BPM" : "";
+  return "";
+}
 function SongTitleAndFeatures({ song }) {
-  return /* @__PURE__ */ h("span", { style: styles.rowTitleFeaturesWrap }, /* @__PURE__ */ h("span", { style: styles.rowTitle }, song.title || "Untitled"), song.features && /* @__PURE__ */ h("span", { style: styles.rowFeatures }, "Feat. ", song.features));
+  const info = rowDetailText(song, React.useContext(RowDetailContext));
+  return /* @__PURE__ */ h("span", { style: styles.rowTitleFeaturesWrap }, /* @__PURE__ */ h("span", { style: styles.rowTitle }, song.title || "Untitled"), info && /* @__PURE__ */ h("span", { style: styles.rowFeatures }, info));
 }
 const SHOW_ROLLOVER_HOUR = 5;
 function showDateParts(iso) {
@@ -8088,6 +8137,7 @@ function WsSetup({ names, onSetup, compact }) {
 }
 function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent, hasSetlist, onOpen, onPick, onCreate, onClear, onRemoveSpot, onHold, onMove, onResize, onSetup, onNotice, onToggleMark }) {
   const U = UI_SCALE;
+  const rowDetail = React.useContext(RowDetailContext);
   const HEAD = 24 * U;
   const ADD_H = 24 * U;
   const GAP = 6 * U;
@@ -8127,6 +8177,12 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     if (el.scrollTo) el.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
     else el.scrollLeft = left;
   }, [page, colW, setNames.length]);
+  const [, setFontsTick] = useState(0);
+  useEffect(() => {
+    const f = document.fonts;
+    if (f && f.status !== "loaded" && f.ready) f.ready.then(() => setFontsTick((n) => n + 1)).catch(() => {
+    });
+  }, []);
   useLayoutEffect(() => {
     const el = gridRef.current;
     if (!el) return;
@@ -8519,14 +8575,20 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             }
           },
           /* @__PURE__ */ h("span", { style: { ...styles.wsNum, ...s && s.marked ? styles.wsNumMarked : null }, "data-marked": s && s.marked ? "" : void 0 }, i + 1),
-          s ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(
-            "span",
-            {
-              "data-ws-one": fit.lc === 1 ? fit.fs : void 0,
-              style: fit.lc === 1 ? { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } : { ...styles.wsTitle, fontSize: fit.fs, WebkitLineClamp: fit.lc }
-            },
-            s.title || "Untitled"
-          )) : null
+          s ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(s, viewId) } }), (() => {
+            const info = rowDetailText(s, rowDetail);
+            const infoSt = { ...styles.wsInfo, fontSize: Math.max(11 * U, Math.round(fit.fs * 0.78 * 10) / 10) };
+            if (info && fit.lc >= 2) return /* @__PURE__ */ h("span", { style: styles.wsTitleStack }, /* @__PURE__ */ h("span", { "data-ws-one": fit.fs, style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } }, s.title || "Untitled"), /* @__PURE__ */ h("span", { style: { ...infoSt, ...styles.wsInfoLine } }, info));
+            return /* @__PURE__ */ h(
+              "span",
+              {
+                "data-ws-one": fit.lc === 1 ? fit.fs : void 0,
+                style: fit.lc === 1 ? { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } : { ...styles.wsTitle, fontSize: fit.fs, WebkitLineClamp: fit.lc }
+              },
+              s.title || "Untitled",
+              info ? /* @__PURE__ */ h("span", { style: infoSt }, " " + info) : null
+            );
+          })()) : null
         ));
       }), false));
     })
@@ -12058,7 +12120,9 @@ const rawStyles = {
   wsSpotDrop: { border: "1px solid var(--gold)", background: "rgba(var(--gold-rgb), 0.14)" },
   wsNum: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--dim)", minWidth: 15, textAlign: "right", flexShrink: 0 },
   wsDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0, boxShadow: "0 0 4px currentColor" },
-  wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
+  // Oswald, as in 2.2.0 (Alex, 2.3.0): the system font is too wide for
+  // long titles to stay on one line in a two-set Whole Show.
+  wsTitle: { flex: 1, minWidth: 0, fontFamily: "var(--title)", fontWeight: 600, lineHeight: 1.08, letterSpacing: "0.01em", color: "var(--text)", display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
   wsTitleOne: { display: "block", whiteSpace: "nowrap", textOverflow: "ellipsis" },
   wsUnder: { position: "absolute", inset: 0, display: "flex", alignItems: "stretch", justifyContent: "flex-end", background: "#c4453a", borderRadius: 7, opacity: 0 },
   wsUnderL: { position: "absolute", inset: 0, display: "flex", alignItems: "center", gap: 5, paddingLeft: 12, background: "var(--gold)", color: "var(--bg)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 13, letterSpacing: "0.04em", textTransform: "uppercase", borderRadius: 7, opacity: 0, pointerEvents: "none" },
@@ -12291,8 +12355,13 @@ const rawStyles = {
   floatMenuNote: { padding: "10px 16px", fontSize: 13.5, color: "var(--text)", lineHeight: 1.4 },
   settingsColorRow: { display: "flex", alignItems: "center", gap: 12, width: "100%", background: "none", border: "none", padding: "0 14px", minHeight: 48, cursor: "pointer", textAlign: "left", WebkitTapHighlightColor: "transparent" },
   settingsColorRowLine: { borderTop: "1px solid var(--line)" },
+  wsInfo: { fontFamily: "var(--body)", fontWeight: 400, color: "var(--dim)", letterSpacing: 0 },
+  wsTitleStack: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", overflow: "hidden" },
+  wsInfoLine: { display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.15 },
   settingsSwatch: { width: 20, height: 20, borderRadius: "50%", flexShrink: 0 },
   settingsColorName: { flex: 1, fontFamily: "var(--display)", fontWeight: 700, fontSize: 16.5, color: "var(--text)" },
+  settingsValue: { fontFamily: "var(--body)", fontSize: 16.5, color: "var(--dim)", whiteSpace: "nowrap" },
+  groupFooter: { padding: "8px 14px 0", fontFamily: "var(--body)", fontSize: 13.5, lineHeight: 1.35, color: "var(--dim)" },
   todoScreenSongLabel: { fontSize: 11.5, color: "var(--gold)", marginTop: 1, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer" },
   // 2.2.0 to-dos, iOS Reminders style (TodoRow, TodoSongPicker, TodoDetailsSheet)
   remRow: { position: "relative", overflow: "hidden" },
