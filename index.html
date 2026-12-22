@@ -1143,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta9";
+const APP_VERSION = "2.3.0-beta10";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -8184,7 +8184,11 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     } else setGapMenu(null);
   }
   function onPointerDown(e) {
-    if (e.button > 0 || g.current) return;
+    if (e.button > 0) return;
+    if (g.current) {
+      if (!e.isPrimary) return;
+      cancelGesture();
+    }
     if (e.target.closest && e.target.closest("button, input")) return;
     const info = spotInfo(e.target);
     const st = { pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, info, mode: null, timer: 0, target: e.target };
@@ -8411,7 +8415,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     }
     openSearch({ set: info.set, index: info.index });
   }
-  function onPointerCancel() {
+  function cancelGesture() {
     const st = g.current;
     if (st && st.mode === "drag") {
       setDrag(null);
@@ -8419,6 +8423,31 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
     }
     endGesture();
   }
+  function onPointerCancel() {
+    cancelGesture();
+  }
+  function onLostPointerCapture(e) {
+    const st = g.current;
+    if (st && e.pointerId === st.pid) cancelGesture();
+  }
+  const cancelRef = useRef(null);
+  cancelRef.current = cancelGesture;
+  useEffect(() => {
+    const off = () => {
+      if (g.current && cancelRef.current) cancelRef.current();
+    };
+    const vis = () => {
+      if (document.visibilityState === "hidden") off();
+    };
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", off);
+    window.addEventListener("blur", off);
+    return () => {
+      document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("pagehide", off);
+      window.removeEventListener("blur", off);
+    };
+  }, []);
   function openSearch(t) {
     flushNow(() => setSheetFor(t));
     const input = document.querySelector("[data-ws-search]");
@@ -8442,6 +8471,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
       onPointerMove,
       onPointerUp,
       onPointerCancel,
+      onLostPointerCapture,
       onWheel: (e) => {
         const body = e.target.closest && e.target.closest("[data-ws-body]");
         if (body) body.scrollTop += e.deltaY;
