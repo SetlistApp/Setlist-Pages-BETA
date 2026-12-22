@@ -1143,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta12";
+const APP_VERSION = "2.3.0-beta13";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -2750,6 +2750,8 @@ function App() {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [dupFromId, setDupFromId] = useState(null);
   const [showSetlistSwitch, setShowSetlistSwitch] = useState(false);
+  const [noLenFor, setNoLenFor] = useState(null);
+  const noLenReturn = useRef(null);
   const [showSetlistEdit, setShowSetlistEdit] = useState(null);
   const [setlistMode, setSetlistMode] = useState(loadSetlistMode);
   const [sectionDefs, setSectionDefs] = useState(null);
@@ -2796,6 +2798,13 @@ function App() {
   const [addSheetFor, setAddSheetFor] = useState(null);
   const [undoToast, setUndoToast] = useState(null);
   const [openId, setOpenId] = useState(null);
+  useEffect(() => {
+    if (openId || !noLenReturn.current) return;
+    const id = noLenReturn.current;
+    noLenReturn.current = null;
+    setShowSetlistSwitch(true);
+    setNoLenFor(id);
+  }, [openId]);
   const [pendingRestore, setPendingRestore] = useState(null);
   const songUiStateRef = useRef({ collapsed: null, scrollTop: 0 });
   const [uploads, setUploads] = useState([]);
@@ -5234,6 +5243,7 @@ function App() {
       onSets: (id, next) => saveSetlistMeta(id, {}, normalizeSets(next)),
       showTimes,
       lengthOf: songLengthSecs,
+      onNoLength: (id) => setNoLenFor(id),
       onPick: (id) => {
         selectSetlist(id);
         setShowSetlistSwitch(false);
@@ -5250,7 +5260,25 @@ function App() {
       },
       onClose: () => setShowSetlistSwitch(false)
     }
-  ), showSetlistEdit && /* @__PURE__ */ h(
+  ), noLenFor && (() => {
+    const sl = setlists.find((x) => x.id === noLenFor);
+    if (!sl) return null;
+    return /* @__PURE__ */ h(
+      NoLengthSheet,
+      {
+        sets: normalizeSets(sl.sets),
+        songsById,
+        lengthOf: songLengthSecs,
+        onOpen: (id) => {
+          noLenReturn.current = noLenFor;
+          setNoLenFor(null);
+          setShowSetlistSwitch(false);
+          setOpenId(id);
+        },
+        onClose: () => setNoLenFor(null)
+      }
+    );
+  })(), showSetlistEdit && /* @__PURE__ */ h(
     SetlistEditForm,
     {
       mode: showSetlistEdit,
@@ -6433,7 +6461,7 @@ function PickPanel({ anchor, onClose, onBlank, children }) {
   });
   return /* @__PURE__ */ h("div", { ref: wrap, onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), /* @__PURE__ */ h("div", { ref: panel, "data-float-menu": "", "data-pick-panel": "", "data-swipe-ignore": "", onClick: onBlank, style: { ...styles.floatMenu, width: "min(370px, calc(100% - 20px))", left: "50%", transform: "translateX(-50%)", top: 0, visibility: "hidden", maxHeight: "calc(100% - 20px)", overflowY: "auto" } }, children));
 }
-function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelete, onRename, onNotes, onDate, onTimes, onSets, lengthOf }) {
+function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelete, onRename, onNotes, onDate, onTimes, onSets, lengthOf, onNoLength }) {
   const notesDraft = useRef(null);
   const notesSaved = useRef(show.notes || "");
   const saveNotes = () => {
@@ -6994,7 +7022,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
       },
       /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10 } }, /* @__PURE__ */ h("span", { style: { whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } }, /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 22, fontWeight: 600, color: "var(--text)" } }, dur(music)), goal != null && /* @__PURE__ */ h("span", { style: { fontFamily: "var(--body)", fontSize: 15, color: "var(--dim)" } }, " of " + dur(goal))), /* @__PURE__ */ h("span", { style: { display: "flex", alignItems: "center", gap: 6, flexShrink: 0 } }, /* @__PURE__ */ h("span", { style: { ...SM, fontSize: 15 } }, total + " songs"))),
       goal != null && /* @__PURE__ */ h("span", { style: { display: "block", height: 6, borderRadius: 3, background: "var(--line)", overflow: "hidden", marginTop: 9 }, "data-row-bar": "" }, /* @__PURE__ */ h("span", { style: { display: "block", height: "100%", width: frac * 100 + "%", background: over ? OVER_RED : "var(--gold)", borderRadius: 3 } })),
-      !past && total > 0 && (goal != null || nl > 0) && /* @__PURE__ */ h("span", { style: { ...SM, display: "flex", flexWrap: "wrap", columnGap: 8, marginTop: 7 }, "data-row-sub": "" }, goal != null && (d > 0 ? stEl({ t: d + " min over", k: "red" }, 13) : /* @__PURE__ */ h("span", null, d === 0 ? "On time" : -d + " min under")), nl > 0 && stEl({ t: "+" + nl + " with no length", k: "warn" }, 13))
+      !past && total > 0 && (goal != null || nl > 0) && /* @__PURE__ */ h("span", { style: { ...SM, display: "flex", flexWrap: "wrap", columnGap: 8, marginTop: 7 }, "data-row-sub": "" }, goal != null && (d > 0 ? stEl({ t: d + " min over", k: "red" }, 13) : /* @__PURE__ */ h("span", null, d === 0 ? "On time" : -d + " min under")), nl > 0 && (onNoLength ? /* @__PURE__ */ h("button", { type: "button", "data-no-length": "", onClick: onNoLength, style: { background: "none", border: "none", padding: 0, margin: 0, font: "inherit", color: "inherit", textAlign: "left", cursor: "pointer" } }, stEl({ t: "+" + nl + " with no length", k: "warn" }, 13)) : stEl({ t: "+" + nl + " with no length", k: "warn" }, 13)))
     ), /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 8 }, "data-show-rows": "", "data-show-list": "" }, Array.from({ length: nSets }, (_, i) => /* @__PURE__ */ h(React.Fragment, { key: i }, listRow("Set " + (i + 1), [withCounts ? (counts[i] || 0) + " songs" : "", dur(times[i] || 0)].filter(Boolean).join(" \xB7 "), "set" + i, i === 0))), nSets < 6 && /* @__PURE__ */ h("button", { onClick: addSet, "data-add-set": "", style: { ...CR, ...SEP, width: "100%", background: "none", border: "none", borderTop: SEP.borderTop, justifyContent: "flex-start", gap: 8, cursor: "pointer", color: "var(--dim)", fontFamily: "var(--body)", fontSize: 16, fontWeight: 500 } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" }), "Add set")));
   })() : comb ? /* @__PURE__ */ h("div", { style: { ...CARD, marginTop: 10 }, "data-show-rows": "", "data-show-list": "" }, Array.from({ length: nSets }, (_, i) => {
     const n = counts[i] || 0, t = times[i] || 0;
@@ -7054,7 +7082,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
     }
   )), menuItems && /* @__PURE__ */ h("div", { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h(FloatMenu, { anchor: (refs[menu] || {}).current || listRefs.current[String(menu).replace(/^hold(?=set)/, "")], items: menuItems, lift: true, onClose: () => setMenu(null) })));
 }
-function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onRename, onNotes, onDate, onTimes, onSets, showTimes, lengthOf, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
+function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onRename, onNotes, onDate, onTimes, onSets, showTimes, lengthOf, onNoLength, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
   const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
   const { upcoming, past } = splitShows(setlists, now);
@@ -7105,7 +7133,7 @@ function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onP
     );
   };
   const active = setlists.find((x) => x.id === activeId) || null;
-  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, active && /* @__PURE__ */ h(ShowInfoDemo, { key: active.id, show: { ...active, ...(showTimes || {})[active.id] || {} }, lengthOf, onDate: (d) => onDate && onDate(active.id, d), onTimes: (t) => onTimes && onTimes(active.id, t), onSets: (x) => onSets && onSets(active.id, x), now, isDefault: active.id === defaultId, onSetDefault: () => onSetDefault(active.id), onDuplicate: () => onDuplicate(active.id), onDelete: () => onDelete(active.id), onRename: (nm) => onRename && onRename(active.id, nm), onNotes: (t) => onNotes && onNotes(active.id, t) }), /* @__PURE__ */ h("div", { style: { ...styles.slSheetHead, ...active ? { marginTop: 12 } : null } }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), onClickCapture: closeTap, "data-show-switch": "" }, active && /* @__PURE__ */ h(ShowInfoDemo, { key: active.id, show: { ...active, ...(showTimes || {})[active.id] || {} }, lengthOf, onNoLength: onNoLength ? () => onNoLength(active.id) : null, onDate: (d) => onDate && onDate(active.id, d), onTimes: (t) => onTimes && onTimes(active.id, t), onSets: (x) => onSets && onSets(active.id, x), now, isDefault: active.id === defaultId, onSetDefault: () => onSetDefault(active.id), onDuplicate: () => onDuplicate(active.id), onDelete: () => onDelete(active.id), onRename: (nm) => onRename && onRename(active.id, nm), onNotes: (t) => onNotes && onNotes(active.id, t) }), /* @__PURE__ */ h("div", { style: { ...styles.slSheetHead, ...active ? { marginTop: 12 } : null } }, /* @__PURE__ */ h("span", { style: styles.modalTitle }, "Upcoming Shows"), /* @__PURE__ */ h("button", { style: styles.slSheetNew, onClick: onNew }, "+ New Show")), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto" } }, upcoming.length === 0 && /* @__PURE__ */ h("div", { style: styles.slSwitchEmpty }, "No upcoming shows"), upcoming.map((s) => row(s, false)), past.length > 0 && /* @__PURE__ */ h("button", { style: styles.slPastHead, onClick: () => setPastOpen((v) => !v), "aria-expanded": pastOpen, "data-past-shows": "" }, /* @__PURE__ */ h(Icon, { name: pastOpen ? "chevronDown" : "chevronRight", size: 15, color: "var(--dim)" }), "Past Shows"), pastOpen && past.map((s) => row(s, true))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, marginTop: 12, width: "100%" }, onClick: onClose }, "Close")));
 }
 function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowStyle, children }) {
   const wrapRef = useRef(null);
@@ -8847,6 +8875,8 @@ function useHoldReorder(ids, onReorder) {
   const st = useRef(null);
   const els = useRef({});
   const [dragId, setDragId] = useState(null);
+  const listRef = useRef(null);
+  const [lineTop, setLineTop] = useState(null);
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const cbRef = useRef(onReorder);
@@ -8880,11 +8910,12 @@ function useHoldReorder(ids, onReorder) {
     const list = others();
     const to = slotFor(y);
     s.to = to;
-    list.forEach((id, i) => {
-      const r = els.current[id];
-      if (!r) return;
-      r.style.boxShadow = i === to ? "inset 0 2px 0 var(--gold)" : i === list.length - 1 && to === list.length ? "inset 0 -2px 0 var(--gold)" : "";
-    });
+    const box = listRef.current && listRef.current.getBoundingClientRect();
+    const at = box && (to < list.length ? els.current[list[to]] : els.current[list[list.length - 1]]);
+    if (at) {
+      const b = at.getBoundingClientRect();
+      setLineTop(Math.max(0, Math.min(box.height - 3, (to < list.length ? b.top - 3 : b.bottom + 1) - box.top)));
+    } else setLineTop(null);
     const sc = el && el.closest("[data-todo-scroll]");
     if (sc) {
       const b = sc.getBoundingClientRect();
@@ -8894,6 +8925,10 @@ function useHoldReorder(ids, onReorder) {
   }
   function cleanup(s) {
     const f = s && s.fns || { onTouchMove, onTouchEnd, onCancel, onPtrMove, onPtrUp };
+    if (s && s.card) {
+      s.card.style.overflow = s.cardStyle[0];
+      s.card.style.background = s.cardStyle[1];
+    }
     window.removeEventListener("touchmove", f.onTouchMove);
     window.removeEventListener("touchend", f.onTouchEnd);
     window.removeEventListener("touchcancel", f.onCancel);
@@ -8902,11 +8937,7 @@ function useHoldReorder(ids, onReorder) {
     window.removeEventListener("pointercancel", f.onCancel);
     Object.keys(els.current).forEach((id) => {
       const el = els.current[id];
-      if (el) {
-        el.style.transform = "";
-        el.style.boxShadow = "";
-        el.style.zIndex = "";
-      }
+      if (el) el.style.transform = "";
     });
   }
   function finish(commit) {
@@ -8917,6 +8948,7 @@ function useHoldReorder(ids, onReorder) {
     cleanup(s);
     if (!s.active) return;
     setDragId(null);
+    setLineTop(null);
     const swallow = (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
@@ -8933,9 +8965,12 @@ function useHoldReorder(ids, onReorder) {
     if (!s) return;
     s.active = true;
     setDragId(s.id);
-    const el = els.current[s.id];
-    if (el) {
-      el.style.zIndex = "5";
+    const card = listRef.current && listRef.current.parentElement;
+    if (card && getComputedStyle(card).overflow === "hidden") {
+      s.card = card;
+      s.cardStyle = [card.style.overflow, card.style.background];
+      card.style.overflow = "visible";
+      card.style.background = "transparent";
     }
     try {
       if (navigator.vibrate) navigator.vibrate(8);
@@ -9005,7 +9040,7 @@ function useHoldReorder(ids, onReorder) {
     }
   }, []);
   useHoldCancelOnLeave(st, finish);
-  return { bind, rowRef, dragId };
+  return { bind, rowRef, dragId, listRef, lineTop };
 }
 function TodoBlankRow({ onStart }) {
   return /* @__PURE__ */ h("div", { style: styles.remRow, "data-todo-blank": "" }, /* @__PURE__ */ h(
@@ -9087,13 +9122,13 @@ function TodoRow({ it, rowRef, hold, dragging, editing, inputRef, onStartEdit, o
     return true;
   }
   const done = !!it.done;
-  return /* @__PURE__ */ h("div", { ref: rowRef, style: styles.remRow, "data-todo-row": it.id, onContextMenu: (e) => {
+  return /* @__PURE__ */ h("div", { ref: rowRef, style: { ...styles.remRow, ...dragging ? styles.secDragging : {} }, "data-todo-row": it.id, "data-dragging": dragging ? "" : void 0, onContextMenu: (e) => {
     if (!editing) e.preventDefault();
   } }, /* @__PURE__ */ h(
     "div",
     {
       ref: innerRef,
-      style: styles.remInner,
+      style: { ...styles.remInner, ...dragging ? { background: "var(--surface-raised)" } : {} },
       onTouchStart: hold.onTouchStart,
       onPointerDown: (e) => {
         swipe.onPointerDown(e);
@@ -9320,7 +9355,7 @@ function TodoList({ items, onChange, onFieldBlur, field, songId }) {
   const sheetItem = sheet ? list.find((x) => x.id === sheet.id) : null;
   const canMove = !!(ctx && ctx.moveTodo && member && songId);
   const songTitle = ctx && ctx.songs ? (ctx.songs.find((s) => s.id === songId) || {}).title || "Untitled" : null;
-  return /* @__PURE__ */ h("div", { style: styles.todoList }, activeItems.map(renderRow), /* @__PURE__ */ h(TodoBlankRow, { onStart: () => addAfter(null) }), completedItems.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completedItems.length})`), showCompleted && /* @__PURE__ */ h("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ h("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map(renderRow))), sheet && sheet.kind === "details" && sheetItem && /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { style: { ...styles.todoList, position: "relative" }, ref: hold.listRef }, activeItems.map(renderRow), hold.lineTop != null && /* @__PURE__ */ h("div", { "data-todo-dropline": "", style: { ...styles.secDropLine, top: hold.lineTop, zIndex: 11 } }), /* @__PURE__ */ h(TodoBlankRow, { onStart: () => addAfter(null) }), completedItems.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completedItems.length})`), showCompleted && /* @__PURE__ */ h("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ h("div", { style: styles.todoCompletedLabel }, "Completed"), completedItems.map(renderRow))), sheet && sheet.kind === "details" && sheetItem && /* @__PURE__ */ h(
     TodoDetailsSheet,
     {
       item: sheetItem,
@@ -10327,6 +10362,23 @@ function TagPickerSheet({ songTags, knownTags, onToggle, onCreateTag, onClose })
     "Add"
   )), /* @__PURE__ */ h("button", { onClick: onClose, style: { ...styles.modalCancel, marginTop: 12, width: "100%" } }, "Done")));
 }
+function NoLengthSheet({ sets, songsById, lengthOf, onOpen, onClose }) {
+  const sheet = useSheetDrag(onClose);
+  const swipe = useSwipeBackPopup(onClose);
+  const groups = sets.map((st) => ({ name: st.name, ids: (st.songIds || []).filter((id) => lengthOf(id) == null) })).filter((x) => x.ids.length);
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown, "data-no-length-sheet": "" }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "No length"), /* @__PURE__ */ h("div", { style: { maxHeight: "60vh", overflowY: "auto", marginTop: 8 } }, groups.map((gr) => /* @__PURE__ */ h("div", { key: gr.name, style: { marginBottom: 10 } }, /* @__PURE__ */ h("div", { style: styles.todoCompletedLabel }, gr.name), gr.ids.map((id) => /* @__PURE__ */ h(
+    "button",
+    {
+      key: id,
+      type: "button",
+      "data-no-length-song": id,
+      onClick: () => onOpen(id),
+      style: { display: "flex", alignItems: "center", gap: 10, width: "100%", background: "none", border: "none", color: "var(--text)", padding: "10px 4px", cursor: "pointer", textAlign: "left", borderBottom: "1px solid var(--line)", fontFamily: "var(--body)", fontSize: 15 }
+    },
+    /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, songsById[id] && songsById[id].title || "Untitled"),
+    /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 14, color: "var(--dim)" })
+  ))))), /* @__PURE__ */ h("button", { onClick: onClose, style: { ...styles.modalCancel, marginTop: 12, width: "100%" } }, "Done")));
+}
 function AddSectionModal({ onClose, onAdd }) {
   const sheet = useSheetDrag(onClose);
   const [kind, setKind] = useState(null);
@@ -10806,7 +10858,7 @@ function AllSongsTodoScreen({ songs, personName, personField, onUpdateSong, onCl
       "data-todo-screen": ""
     },
     /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "My To-Dos")),
-    /* @__PURE__ */ h("div", { style: styles.todoScreenBody, "data-todo-scroll": "" }, /* @__PURE__ */ h("div", { style: styles.remOneList, "data-todo-list": "" }, active.map((e) => renderRow(e, true)), /* @__PURE__ */ h(TodoBlankRow, { onStart: () => addAfter(null, null) })), completed.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completed.length})`), showCompleted && /* @__PURE__ */ h("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ h("div", { style: styles.todoCompletedLabel }, "Completed"), completed.map((e) => renderRow(e, false))))),
+    /* @__PURE__ */ h("div", { style: styles.todoScreenBody, "data-todo-scroll": "" }, /* @__PURE__ */ h("div", { style: { ...styles.remOneList, position: "relative" }, "data-todo-list": "", ref: hold.listRef }, active.map((e) => renderRow(e, true)), hold.lineTop != null && /* @__PURE__ */ h("div", { "data-todo-dropline": "", style: { ...styles.secDropLine, top: hold.lineTop, zIndex: 11 } }), /* @__PURE__ */ h(TodoBlankRow, { onStart: () => addAfter(null, null) })), completed.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowCompleted((v) => !v), style: styles.todoShowCompleted }, showCompleted ? "Hide completed" : `Show completed (${completed.length})`), showCompleted && /* @__PURE__ */ h("div", { style: styles.todoCompletedGroup }, /* @__PURE__ */ h("div", { style: styles.todoCompletedLabel }, "Completed"), completed.map((e) => renderRow(e, false))))),
     sheet && sheet.kind === "details" && sheetEntry && /* @__PURE__ */ h(
       TodoDetailsSheet,
       {
@@ -11790,7 +11842,7 @@ function SongDetail({
         },
         el
       );
-    }), hold.lineTop != null && /* @__PURE__ */ h("div", { style: { ...styles.secDropLine, top: hold.lineTop } })), activeTab === "overview" && (() => {
+    }), hold.lineTop != null && /* @__PURE__ */ h("div", { "data-sec-dropline": "", style: { ...styles.secDropLine, top: hold.lineTop } })), activeTab === "overview" && (() => {
       const opt = typeof window !== "undefined" && window.__DEMO_OPTION__ || "";
       const rowOpt = (opt.match(/row([abcd])/) || [0, "d"])[1];
       const GREY = { fontSize: 13, fontWeight: 400, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 };
