@@ -1143,7 +1143,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0-beta11";
+const APP_VERSION = "2.3.0-beta12";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -8823,6 +8823,26 @@ function focusTodoInput(id) {
 function newTodoItem() {
   return { id: uid(), text: "", done: false, completedAt: null };
 }
+function useHoldCancelOnLeave(st, finish) {
+  const fin = useRef(finish);
+  fin.current = finish;
+  useEffect(() => {
+    const off = () => {
+      if (st.current) fin.current(false);
+    };
+    const vis = () => {
+      if (document.visibilityState === "hidden") off();
+    };
+    document.addEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", off);
+    window.addEventListener("blur", off);
+    return () => {
+      document.removeEventListener("visibilitychange", vis);
+      window.removeEventListener("pagehide", off);
+      window.removeEventListener("blur", off);
+    };
+  }, []);
+}
 function useHoldReorder(ids, onReorder) {
   const st = useRef(null);
   const els = useRef({});
@@ -8872,13 +8892,14 @@ function useHoldReorder(ids, onReorder) {
       else if (y > b.bottom - 40) sc.scrollTop += 10;
     }
   }
-  function cleanup() {
-    window.removeEventListener("touchmove", onTouchMove);
-    window.removeEventListener("touchend", onTouchEnd);
-    window.removeEventListener("touchcancel", onCancel);
-    window.removeEventListener("pointermove", onPtrMove);
-    window.removeEventListener("pointerup", onPtrUp);
-    window.removeEventListener("pointercancel", onCancel);
+  function cleanup(s) {
+    const f = s && s.fns || { onTouchMove, onTouchEnd, onCancel, onPtrMove, onPtrUp };
+    window.removeEventListener("touchmove", f.onTouchMove);
+    window.removeEventListener("touchend", f.onTouchEnd);
+    window.removeEventListener("touchcancel", f.onCancel);
+    window.removeEventListener("pointermove", f.onPtrMove);
+    window.removeEventListener("pointerup", f.onPtrUp);
+    window.removeEventListener("pointercancel", f.onCancel);
     Object.keys(els.current).forEach((id) => {
       const el = els.current[id];
       if (el) {
@@ -8893,7 +8914,7 @@ function useHoldReorder(ids, onReorder) {
     st.current = null;
     if (!s) return;
     clearTimeout(s.timer);
-    cleanup();
+    cleanup(s);
     if (!s.active) return;
     setDragId(null);
     const swallow = (ev) => {
@@ -8951,8 +8972,8 @@ function useHoldReorder(ids, onReorder) {
     finish(false);
   }
   function start(kind, id, x, y, pid) {
-    if (st.current) return;
-    st.current = { id, kind, pid, x0: x, y0: y, y, active: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS) };
+    if (st.current) finish(false);
+    st.current = { id, kind, pid, x0: x, y0: y, y, active: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS), fns: { onTouchMove, onTouchEnd, onCancel, onPtrMove, onPtrUp } };
     if (kind === "touch") {
       window.addEventListener("touchmove", onTouchMove, { passive: false });
       window.addEventListener("touchend", onTouchEnd, { passive: false });
@@ -8979,10 +9000,11 @@ function useHoldReorder(ids, onReorder) {
   useEffect(() => () => {
     if (st.current) {
       clearTimeout(st.current.timer);
-      cleanup();
+      cleanup(st.current);
       st.current = null;
     }
   }, []);
+  useHoldCancelOnLeave(st, finish);
   return { bind, rowRef, dragId };
 }
 function TodoBlankRow({ onStart }) {
@@ -11105,13 +11127,14 @@ function useSectionHold(ids, onHold, onReorder) {
       else if (y > b.bottom - 50) sc.scrollTop += 10;
     }
   }
-  function cleanup() {
-    window.removeEventListener("touchmove", onTouchMove);
-    window.removeEventListener("touchend", onTouchEnd);
-    window.removeEventListener("touchcancel", onCancel);
-    window.removeEventListener("pointermove", onPtrMove);
-    window.removeEventListener("pointerup", onPtrUp);
-    window.removeEventListener("pointercancel", onCancel);
+  function cleanup(s) {
+    const f = s && s.fns || { onTouchMove, onTouchEnd, onCancel, onPtrMove, onPtrUp };
+    window.removeEventListener("touchmove", f.onTouchMove);
+    window.removeEventListener("touchend", f.onTouchEnd);
+    window.removeEventListener("touchcancel", f.onCancel);
+    window.removeEventListener("pointermove", f.onPtrMove);
+    window.removeEventListener("pointerup", f.onPtrUp);
+    window.removeEventListener("pointercancel", f.onCancel);
     Object.keys(els.current).forEach((id) => {
       const el = els.current[id];
       if (el) el.style.transform = "";
@@ -11124,7 +11147,7 @@ function useSectionHold(ids, onHold, onReorder) {
     if (!s) return;
     clearTimeout(s.timer);
     clearInterval(s.tick);
-    cleanup();
+    cleanup(s);
     if (!s.active) return;
     const swallow = (ev) => {
       ev.stopPropagation();
@@ -11190,8 +11213,8 @@ function useSectionHold(ids, onHold, onReorder) {
     finish(false);
   }
   function start(kind, id, x, y, pid) {
-    if (st.current) return;
-    st.current = { id, kind, pid, x0: x, y0: y, active: false, drag: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS) };
+    if (st.current) finish(false);
+    st.current = { id, kind, pid, x0: x, y0: y, active: false, drag: false, to: null, timer: setTimeout(activate, HOLD_DRAG_MS), fns: { onTouchMove, onTouchEnd, onCancel, onPtrMove, onPtrUp } };
     if (kind === "touch") {
       window.addEventListener("touchmove", onTouchMove, { passive: false });
       window.addEventListener("touchend", onTouchEnd, { passive: false });
@@ -11219,10 +11242,11 @@ function useSectionHold(ids, onHold, onReorder) {
     if (st.current) {
       clearTimeout(st.current.timer);
       clearInterval(st.current.tick);
-      cleanup();
+      cleanup(st.current);
       st.current = null;
     }
   }, []);
+  useHoldCancelOnLeave(st, finish);
   return { rowRef, bind, dragId, lineTop, listRef };
 }
 function FloatMenu({ anchor, header, items, onClose, lift }) {
