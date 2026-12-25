@@ -356,6 +356,8 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("polyline", { points: "23 4 23 10 17 10" }), /* @__PURE__ */ h("path", { d: "M20.49 15a9 9 0 1 1-2.13-9.36L23 10" }));
     case "share":
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("path", { d: "M12 3v12" }), /* @__PURE__ */ h("polyline", { points: "8 7 12 3 16 7" }), /* @__PURE__ */ h("path", { d: "M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" }));
+    case "stage":
+      return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("rect", { x: "3", y: "4", width: "18", height: "16", rx: "2" }), /* @__PURE__ */ h("circle", { cx: "12", cy: "9.5", r: "1.5" }), /* @__PURE__ */ h("circle", { cx: "7.5", cy: "15", r: "1.5" }), /* @__PURE__ */ h("circle", { cx: "16.5", cy: "15", r: "1.5" }));
     case "clipboard":
       return /* @__PURE__ */ h("svg", { ...common }, /* @__PURE__ */ h("path", { d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" }), /* @__PURE__ */ h("rect", { x: "8", y: "2", width: "8", height: "4", rx: "1", ry: "1" }));
     case "menu":
@@ -1143,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta1";
+const APP_VERSION = "2.3.0.1-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1323,7 +1325,8 @@ async function loadAllDataFromSupabase() {
   var results = await Promise.all([
     client.from("songs").select("*"),
     client.from("setlists").select("*"),
-    client.from("config").select("*"),
+    client.from("config").select("*").not("key", "like", STAGE_PLOT_FILE + "%"),
+    // the stage plot's file loads by itself (loadStagePlotFile)
     client.from("member_todos").select("member,items")
   ]);
   var songsRes = results[0], setlistsRes = results[1], configRes = results[2], todosRes = results[3];
@@ -1398,6 +1401,8 @@ async function loadAllDataFromSupabase() {
     // The band's packing list and each show's ticks (see PackingScreen). {} = none saved yet;
     // a copy cached by an older version has no `packing` at all, and the page waits for a real load.
     packing: configMap.packing && typeof configMap.packing === "object" && !Array.isArray(configMap.packing) ? configMap.packing : {},
+    // { file, files } = the band's stage plot and its past versions, {} = none yet (see StagePlotScreen).
+    stagePlot: configMap.stagePlot && typeof configMap.stagePlot === "object" ? configMap.stagePlot : {},
     sectionOrder,
     songOrder,
     sectionDefs: configMap.sectionDefs || [],
@@ -2530,7 +2535,7 @@ function useGeneralTodos(env) {
   }
   return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
 }
-const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes", recordingLengths: "recordingLengths", packing: "packing" };
+const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes", recordingLengths: "recordingLengths", packing: "packing", stagePlot: "stagePlot" };
 function sharedKeyParts(key) {
   const i = key.indexOf(":");
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
@@ -2766,6 +2771,13 @@ function App() {
   const [showTodoScreen, setShowTodoScreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
+  const [stagePlot, setStagePlot] = useState(void 0);
+  const [showStagePlot, setShowStagePlot] = useState(false);
+  const stagePlotId = stagePlot && (stagePlot.file || "");
+  useEffect(() => {
+    if (stagePlotId) loadStagePlotFile(stagePlotId).catch(() => {
+    });
+  }, [stagePlotId]);
   const [driveReview, setDriveReview] = useState({ duplicates: [], ambiguous: [], unmatched: [], applied: 0, alreadyLinked: 0 });
   const [showDriveReviewScreen, setShowDriveReviewScreen] = useState(false);
   const [showDriveFolderSettings, setShowDriveFolderSettings] = useState(false);
@@ -3209,11 +3221,12 @@ function App() {
         else if (id === "showTimes") setShowTimes(written || {});
         else if (id === "recordingLengths") setRecordingLengths(written || {});
         else if (id === "packing") setPacking(written || {});
+        else if (id === "stagePlot") setStagePlot(written || {});
       }
     }
   });
   const sharedVals = useRef({});
-  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes, recordingLengths, packing };
+  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes, recordingLengths, packing, stagePlot };
   function changeShared(key, fn) {
     const prev = sharedVals.current[key];
     const next = fn(prev);
@@ -3227,6 +3240,7 @@ function App() {
     else if (key === "showTimes") setShowTimes(next || {});
     else if (key === "recordingLengths") setRecordingLengths(next || {});
     else if (key === "packing") setPacking(next || {});
+    else if (key === "stagePlot") setStagePlot(next || {});
     if (!loaded) return;
     shared.update("config:" + key, next, { base: prev === void 0 ? null : prev });
   }
@@ -3601,6 +3615,7 @@ function App() {
         setShowTimes(data.showTimes || {});
         setRecordingLengths(data.recordingLengths || {});
         setPacking(data.packing);
+        setStagePlot(data.stagePlot);
         purgeOldDeletedShows(data.deletedSetlists);
         if (!data.offline) setServerLoaded(true);
         const loadedDefaultId = data.defaultSetlistId && loadedSetlists.some((sl) => sl.id === data.defaultSetlistId) ? data.defaultSetlistId : null;
@@ -3749,6 +3764,7 @@ function App() {
       setShowTimes(data.showTimes || {});
       setRecordingLengths(data.recordingLengths || {});
       setPacking(data.packing);
+      setStagePlot(data.stagePlot);
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
           const prevShow = nextSetlists.find((sl) => sl.id === prevDefaultId);
@@ -4964,6 +4980,7 @@ function App() {
       openTodoCount,
       onOpenTodoScreen: currentPersonField ? () => setShowTodoScreen(true) : null,
       onOpenPacking: () => setShowPacking(true),
+      onOpenStagePlot: () => setShowStagePlot(true),
       canUndo: undoLen > 0,
       canRedo: redoLen > 0,
       onUndo: performUndo,
@@ -5043,6 +5060,15 @@ function App() {
       views,
       onChange: (fn) => changeShared("packing", fn),
       onClose: () => setShowPacking(false)
+    }
+  ), showStagePlot && /* @__PURE__ */ h(
+    StagePlotScreen,
+    {
+      plot: stagePlot,
+      who: views[activeViewId] && views[activeViewId].name !== "All" ? views[activeViewId].name : "",
+      onChange: (fn) => changeShared("stagePlot", fn),
+      onNotice: showToast,
+      onClose: () => setShowStagePlot(false)
     }
   ), showSettings && /* @__PURE__ */ h(
     SettingsScreen,
@@ -5424,7 +5450,7 @@ function SearchStatus({ saveState, syncStatus, lastError, typing }) {
 function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError, right }) {
   return /* @__PURE__ */ h("div", { style: styles.topBar }, /* @__PURE__ */ h("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ h(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.burgerDot })), /* @__PURE__ */ h("div", { style: styles.searchField }, /* @__PURE__ */ h(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ h("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ h(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ h("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ h(Icon, { name: "x", size: 15, color: "var(--dim)" }))), right);
 }
-function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, onOpenPacking, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
+function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, onOpenPacking, onOpenStagePlot, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
   const act = (fn) => () => {
     onClose();
     fn();
@@ -5438,7 +5464,7 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
       "aria-label": "Viewing as"
     },
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ h("option", { key: vid, value: vid }, views[vid].name) : null)
-  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), onOpenPacking && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenPacking) }, /* @__PURE__ */ h(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Packing list")), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), onOpenPacking && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenPacking) }, /* @__PURE__ */ h(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Packing list")), onOpenStagePlot && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenStagePlot) }, /* @__PURE__ */ h(Icon, { name: "stage", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Stage plot")), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
 }
 const PACKING_STARTER = (() => {
   const src = [
@@ -5762,6 +5788,349 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
     /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Packing List")),
     /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.todoScreenBody }, !ready ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "The packing list shows once the app has been online.") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0" }, role: "tablist" }, tabs.map(([m, label]) => /* @__PURE__ */ h("button", { key: m, type: "button", role: "tab", "aria-selected": mode === m, onClick: () => setMode(m), style: { ...styles.utab, ...mode === m ? styles.utabActive : {} } }, label))), /* @__PURE__ */ h("div", { style: styles.packShow }, /* @__PURE__ */ h("span", { style: styles.packShowName }, showName + (parts ? " \xB7 " + parts.mo + "/" + parts.d : "")), /* @__PURE__ */ h("span", { style: styles.packCount, "data-pack-total": "" }, totals), !started && /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 2 } }, hint)), groups.map(renderGroup), !loadOut && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, showHidden ? "Hide not needed" : "Show not needed (" + hidden.length + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => mark(x.ids, false, "skip"), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", loadOut ? "Reset load out" : "Reset packing list"))),
     menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: anchorOf(menu.id), lift: true, header: nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
+    /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
+      const u = undo;
+      setUndo(null);
+      u.run();
+    }, onDone: () => setUndo(null) })
+  );
+}
+const STAGE_PLOT_FILE = "stagePlotFile:";
+const STAGE_PLOT_ON_PHONE = 4;
+const STAGE_PLOT_MAX_BYTES = 5 * 1024 * 1024;
+const STAGE_PLOT_MAX_PAGES = 8;
+const STAGE_PLOT_TIMEOUT_MS = 6e4;
+function stagePlotStore(mode, fn) {
+  return new Promise(function(resolve, reject) {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const req = indexedDB.open("bandSetlist_stagePlot_" + storageChannel(), 1);
+    req.onupgradeneeded = function() {
+      req.result.createObjectStore("files", { keyPath: "id" });
+    };
+    req.onerror = function() {
+      reject(req.error);
+    };
+    req.onsuccess = function() {
+      const db = req.result;
+      const tx = db.transaction("files", mode);
+      const r = fn(tx.objectStore("files"));
+      tx.oncomplete = function() {
+        db.close();
+        resolve(r && r.result);
+      };
+      tx.onerror = tx.onabort = function() {
+        db.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
+function stagePlotTimed(promise) {
+  let timer;
+  const late = new Promise(function(_, reject) {
+    timer = setTimeout(function() {
+      reject(new Error("stage plot timed out"));
+    }, STAGE_PLOT_TIMEOUT_MS);
+  });
+  return Promise.race([promise, late]).finally(function() {
+    clearTimeout(timer);
+  });
+}
+async function keepStagePlotOnPhone(file) {
+  try {
+    await stagePlotStore("readwrite", function(s) {
+      return s.put(file);
+    });
+    const ids = await stagePlotStore("readonly", function(s) {
+      return s.getAllKeys();
+    });
+    const old = stagePlotExtras(ids, file.id, STAGE_PLOT_ON_PHONE);
+    if (old.length) await stagePlotStore("readwrite", function(s) {
+      old.forEach(function(id) {
+        s.delete(id);
+      });
+    });
+  } catch (e) {
+    console.warn("stage plot not kept on this phone", e);
+  }
+}
+function stagePlotExtras(ids, current, keep) {
+  return ids.slice().sort().reverse().slice(keep).filter(function(id) {
+    return id !== current;
+  });
+}
+async function loadStagePlotFile(id) {
+  let file = null;
+  try {
+    file = await stagePlotStore("readonly", function(s) {
+      return s.get(id);
+    });
+  } catch (e) {
+  }
+  if (file) return file;
+  const res = await stagePlotTimed(getSupabaseClient().from("config").select("value").eq("key", STAGE_PLOT_FILE + id).maybeSingle());
+  if (res.error) throw new Error(res.error.message);
+  if (!res.data) return null;
+  file = { ...res.data.value, id };
+  await keepStagePlotOnPhone(file);
+  return file;
+}
+async function saveStagePlotFile(value) {
+  const id = Date.now().toString(36).padStart(9, "0") + "-" + Math.random().toString(36).slice(2, 8);
+  const res = await stagePlotTimed(getSupabaseClient().from("config").upsert({ key: STAGE_PLOT_FILE + id, value }, { onConflict: "key" }));
+  if (res.error) throw new Error(res.error.message);
+  await keepStagePlotOnPhone({ ...value, id });
+  return id;
+}
+function stagePlotWith(row, version) {
+  const files = row && Array.isArray(row.files) ? row.files : [];
+  return { ...row || {}, file: version.id, files: [...files.filter((f) => f.id !== version.id), version] };
+}
+function stagePlotVersionName(v) {
+  return String(v.name || "").replace(/\.pdf$/i, "").trim() || "Stage plot";
+}
+function stagePlotWhen(v, time) {
+  if (!v.at) return "";
+  const d = new Date(v.at);
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return day + (time ? ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "") + (v.by ? " by " + v.by : "");
+}
+function bytesToBase64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(s);
+}
+function base64ToBytes(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+let _pdfJs = null;
+function loadPdfJs() {
+  if (_pdfJs) return _pdfJs;
+  _pdfJs = new Promise(function(resolve, reject) {
+    const el = document.createElement("script");
+    el.src = "vendor/pdf.min.js";
+    el.onload = function() {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+      resolve(window.pdfjsLib);
+    };
+    el.onerror = function() {
+      _pdfJs = null;
+      el.remove();
+      reject(new Error("pdf.js didn't load"));
+    };
+    document.head.appendChild(el);
+  });
+  return _pdfJs;
+}
+async function readStagePlotPdf(file) {
+  const say = (text) => Object.assign(new Error(text), { say: text });
+  if (file.size > STAGE_PLOT_MAX_BYTES) throw say("That PDF is over 5 MB. Try a smaller one.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (String.fromCharCode.apply(null, bytes.subarray(0, 1024)).indexOf("%PDF") === -1) throw say("That's not a PDF. In Google Docs, send a copy as PDF.");
+  const lib = await loadPdfJs();
+  const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise.catch(() => {
+    throw say("Couldn't open that PDF.");
+  });
+  try {
+    if (doc.numPages > STAGE_PLOT_MAX_PAGES) throw say("That PDF has " + doc.numPages + " pages. The most is " + STAGE_PLOT_MAX_PAGES + ".");
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const one = page.getViewport({ scale: 1 });
+      const view = page.getViewport({ scale: 2e3 / Math.max(one.width, one.height) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(view.width);
+      canvas.height = Math.round(view.height);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: view, background: "#fff" }).promise;
+      pages.push({ w: canvas.width, h: canvas.height, jpg: canvas.toDataURL("image/jpeg", 0.85).split(",")[1] });
+      canvas.width = canvas.height = 0;
+    }
+    return { name: file.name || "", pdf: bytesToBase64(bytes), pages };
+  } finally {
+    doc.destroy();
+  }
+}
+function ZoomPages({ pages, onZoom }) {
+  const boxRef = useRef(null);
+  const innerRef = useRef(null);
+  const zoom = useRef(1);
+  function zoomTo(z, x, y) {
+    const box = boxRef.current;
+    const next = Math.min(5, Math.max(1, z));
+    const r = box.getBoundingClientRect();
+    const px = (x - r.left) * box.clientWidth / r.width, py = (y - r.top) * box.clientHeight / r.height;
+    const k = next / zoom.current;
+    const left = (box.scrollLeft + px) * k - px, top = (box.scrollTop + py) * k - py;
+    zoom.current = next;
+    innerRef.current.style.width = next * 100 + "%";
+    box.scrollLeft = left;
+    box.scrollTop = top;
+    onZoom(next > 1.02);
+  }
+  useEffect(() => {
+    const box = boxRef.current;
+    let pinch = null;
+    const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
+    const start = (e) => {
+      if (e.touches.length === 2) {
+        e.stopPropagation();
+        pinch = { d: dist(e.touches), z: zoom.current };
+      }
+    };
+    const move = (e) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      zoomTo(pinch.z * dist(e.touches) / pinch.d, ...mid(e.touches));
+    };
+    const end = (e) => {
+      if (e.touches.length < 2) pinch = null;
+    };
+    box.addEventListener("touchstart", start, { passive: true });
+    box.addEventListener("touchmove", move, { passive: false });
+    box.addEventListener("touchend", end);
+    box.addEventListener("touchcancel", end);
+    return () => {
+      box.removeEventListener("touchstart", start);
+      box.removeEventListener("touchmove", move);
+      box.removeEventListener("touchend", end);
+      box.removeEventListener("touchcancel", end);
+    };
+  }, []);
+  return /* @__PURE__ */ h("div", { ref: boxRef, style: styles.plotBox, "data-plot-pages": "" }, /* @__PURE__ */ h("div", { ref: innerRef, style: { width: "100%" } }, pages.map((p, i) => /* @__PURE__ */ h(
+    "img",
+    {
+      key: i,
+      src: "data:image/jpeg;base64," + p.jpg,
+      alt: "Page " + (i + 1),
+      draggable: false,
+      onClick: (e) => zoomTo(zoom.current > 1.02 ? 1 : 2.5, e.clientX, e.clientY),
+      style: { ...styles.plotPage, aspectRatio: p.w + " / " + p.h, marginTop: i ? 8 : 0 }
+    }
+  ))));
+}
+function StagePlotVersions({ versions, currentId, shownId, onPick, onClose }) {
+  const sheet = useSheetDrag(onClose);
+  const swipe = useSwipeBackPopup(onClose);
+  return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), "data-plot-versions": "" }, /* @__PURE__ */ h("div", { style: { ...styles.modalTitle, marginBottom: 10 } }, "Past versions"), versions.map((v, i) => /* @__PURE__ */ h("button", { key: v.id, type: "button", onClick: () => onPick(v.id), "aria-current": v.id === shownId, style: { ...styles.settingsColorRow, padding: "8px 0", minHeight: 56, ...i ? styles.settingsColorRowLine : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, display: "block", padding: 0 } }, stagePlotVersionName(v)), /* @__PURE__ */ h("span", { style: styles.packNote }, stagePlotWhen(v, true))), v.id === currentId && /* @__PURE__ */ h("span", { style: { ...styles.packNote, color: "var(--gold)" } }, "Current"))), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 14 }, onClick: onClose }, "Close")));
+}
+function StagePlotScreen({ plot, who, onChange, onNotice, onClose }) {
+  const currentId = plot && (plot.file || "");
+  const versions = (plot && plot.files || []).slice().sort((a, b) => a.id < b.id ? 1 : -1);
+  const [pastId, setPastId] = useState(null);
+  const [showPast, setShowPast] = useState(false);
+  const old = pastId && pastId !== currentId;
+  const fileId = old ? pastId : currentId;
+  const [zoomed, setZoomed] = useState(false);
+  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
+  const swipeStart = (e) => {
+    if (!zoomed && !(e.touches && e.touches.length > 1)) handleSwipeStart(e);
+  };
+  const [file, setFile] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState(null);
+  const [tries, setTries] = useState(0);
+  const pickRef = useRef(null);
+  const busyRef = useRef(false);
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    const isBusy = () => busyRef.current;
+    _reloadBusyChecks.add(isBusy);
+    return () => {
+      aliveRef.current = false;
+      _reloadBusyChecks.delete(isBusy);
+    };
+  }, []);
+  useEffect(() => {
+    if (!fileId || file && file.id === fileId) return;
+    let live = true;
+    setFailed(null);
+    loadStagePlotFile(fileId).then(
+      (f) => {
+        if (live) {
+          if (f) {
+            setFile(f);
+            setZoomed(false);
+          } else setFailed("gone");
+        }
+      },
+      (e) => {
+        console.warn("stage plot didn't load", e);
+        if (live) setFailed("offline");
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [fileId, tries]);
+  const shown = fileId && file && file.id === fileId ? file : null;
+  function offerUndo(id, msg, before) {
+    setUndo({ toast: { id: id + msg, msg }, run: () => {
+      setPastId(null);
+      onChange((row) => ({ ...row, file: before }));
+    } });
+  }
+  function makeCurrent() {
+    const before = currentId, id = fileId;
+    onChange((row) => ({ ...row, file: id }));
+    setPastId(null);
+    offerUndo(id, "This version is current", before);
+  }
+  async function pick(e) {
+    const picked = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!picked || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const read = await readStagePlotPdf(picked);
+      const info = { name: read.name, at: (/* @__PURE__ */ new Date()).toISOString(), by: who || "" };
+      const id = await saveStagePlotFile({ ...read, ...info });
+      onChange((row) => stagePlotWith(row, { id, ...info }));
+      if (aliveRef.current) {
+        setPastId(null);
+        if (currentId) offerUndo(id, "Stage plot replaced", currentId);
+      }
+    } catch (err) {
+      console.error("stage plot not saved", err);
+      onNotice(err && err.say ? err.say : "Couldn't save the PDF. Check your signal and try again.");
+    } finally {
+      busyRef.current = false;
+      if (aliveRef.current) setBusy(false);
+    }
+  }
+  function share() {
+    sharePdfFile(new Blob([base64ToBytes(shown.pdf)], { type: "application/pdf" }), "Bellafaire Brothers stage plot + input list.pdf", "Stage plot + input list", onNotice);
+  }
+  return /* @__PURE__ */ h(
+    "div",
+    {
+      style: {
+        ...styles.todoScreenOverlay,
+        touchAction: "pan-x pan-y",
+        transform: `translateX(${swipeX}px)`,
+        transition: swiping ? "none" : "transform 0.25s ease",
+        boxShadow: swipeX > 0 ? "-8px 0 24px rgba(0,0,0,0.35)" : "none"
+      },
+      onTouchStart: showPast ? void 0 : swipeStart,
+      onPointerDown: showPast ? void 0 : swipeStart,
+      "data-stage-plot": ""
+    },
+    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Stage Plot")),
+    /* @__PURE__ */ h("input", { ref: pickRef, type: "file", accept: "application/pdf,.pdf", onChange: pick, style: { display: "none" }, "aria-label": "Stage plot PDF" }),
+    shown ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h(ZoomPages, { key: shown.id, pages: shown.pages, onZoom: setZoomed }), /* @__PURE__ */ h("div", { style: styles.plotFoot }, /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%" }, onClick: share, "data-share-plot": "" }, "Share / Print PDF"), /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 10 }, "data-plot-info": "" }, (old ? "Past version: " : "") + stagePlotVersionName(shown) + " \xB7 " + stagePlotWhen(shown)), /* @__PURE__ */ h("div", { style: styles.plotFootRow }, versions.length > 1 ? /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, onClick: () => setShowPast(true) }, "Past versions") : /* @__PURE__ */ h("span", null), old ? /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, onClick: makeCurrent }, "Make current") : /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, disabled: busy, onClick: () => pickRef.current.click() }, busy ? "Saving\u2026" : "Replace PDF")))) : /* @__PURE__ */ h("div", { style: styles.todoScreenBody }, fileId === void 0 ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "The stage plot shows once the app has been online.") : fileId && !failed ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Loading the stage plot\u2026") : fileId && failed === "offline" ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Couldn't load the stage plot. Check your signal.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "10px auto 0", minHeight: 44 }, onClick: () => setTries((n) => n + 1) }, "Try again"), old && /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "4px auto 0", minHeight: 44 }, onClick: () => setPastId(null) }, "Back to the current one")) : /* @__PURE__ */ h("div", { style: { ...styles.todoScreenEmpty, lineHeight: 1.45 } }, "Add your stage plot and input list as one PDF. The whole band can then open, send or print it.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%", margin: "18px 0", opacity: busy ? 0.5 : 1 }, disabled: busy, onClick: () => pickRef.current.click() }, busy ? "Saving\u2026" : "Add PDF"), "From Google Docs on your phone: \u22EF, Share & export, Send a copy, PDF, then Save to Files.")),
+    showPast && /* @__PURE__ */ h(StagePlotVersions, { versions, currentId, shownId: fileId, onPick: (id) => {
+      setPastId(id === currentId ? null : id);
+      setShowPast(false);
+    }, onClose: () => setShowPast(false) }),
     /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
       const u = undo;
       setUndo(null);
@@ -6311,6 +6680,23 @@ async function buildSetlistPdf(show, date, sets, perPage, numbers, margin) {
   }
   return { pdf: new Blob([pdfFromJpegs(images)], { type: "application/pdf" }), pages: images.map((im) => im.blob) };
 }
+function sharePdfFile(pdf, fileName, title, onNotice) {
+  const file = new File([pdf], fileName, { type: "application/pdf" });
+  if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    navigator.share({ files: [file], title }).catch((e) => {
+      if (!e || e.name !== "AbortError") onNotice("Couldn't open sharing");
+    });
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1e4);
+}
 function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   const sheet = useSheetDrag(onClose);
   const swipe = useSwipeBackPopup(onClose);
@@ -6360,21 +6746,7 @@ function ShareSetlistSheet({ show, dateIso, sets, onCopy, onNotice, onClose }) {
   }
   function sharePdf() {
     if (!pdf || pdf === "error") return;
-    const file = new File([pdf], fileName, { type: "application/pdf" });
-    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-      navigator.share({ files: [file], title: show }).catch((e) => {
-        if (!e || e.name !== "AbortError") onNotice("Couldn't open sharing");
-      });
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+    sharePdfFile(pdf, fileName, show, onNotice);
   }
   return /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, maxHeight: "100%", overflowY: "auto", ...swipe.card }), onClick: (e) => e.stopPropagation(), "data-share-setlist": "" }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Share setlist"), /* @__PURE__ */ h("div", { style: styles.printPreviewRow, "data-print-preview": "" }, previews.length ? previews.map((u, i) => /* @__PURE__ */ h("img", { key: u, src: u, alt: "Page " + (i + 1), style: { ...styles.printPreviewPage, opacity: pdf ? 1 : 0.4 } })) : /* @__PURE__ */ h("div", { style: { ...styles.printPreviewPage, background: "var(--surface-raised)" } })), /* @__PURE__ */ h("div", { style: styles.printPreviewNote }, previews.length === 1 ? "1 page" : previews.length + " pages"), /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 10 } }, "Include"), /* @__PURE__ */ h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 } }, COPY_FORMATS.map((f) => /* @__PURE__ */ h("button", { key: f.id, onClick: () => setFmtId(f.id), style: { ...styles.copyFormatBtn, padding: "10px 10px", ...f.id === fmtId ? styles.copyFormatOn : null }, "aria-pressed": f.id === fmtId }, f.label))), /* @__PURE__ */ h("button", { role: "switch", "aria-checked": numbers, onClick: () => setNumbers(!numbers), style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, "data-song-numbers": "" }, /* @__PURE__ */ h("span", null, "Song numbers"), /* @__PURE__ */ h("span", { style: { ...styles.printSwitch, background: numbers ? "var(--gold)" : "var(--line)" } }, /* @__PURE__ */ h("span", { style: { ...styles.printSwitchKnob, transform: numbers ? "translateX(18px)" : "none" } }))), filled.length > 1 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.slFieldLabel, marginTop: 14 } }, "Pages"), /* @__PURE__ */ h("div", { style: { display: "flex", gap: 6 } }, [[1, "One set per page"], [2, "2 sets per page"]].map(([n, label]) => /* @__PURE__ */ h("button", { key: n, onClick: () => setPerPage(n), style: { ...styles.copyFormatBtn, textAlign: "center", padding: "12px 6px", ...n === perPage ? styles.copyFormatOn : null }, "aria-pressed": n === perPage }, label)))), /* @__PURE__ */ h("button", { style: { ...styles.copyFormatBtn, ...styles.printSwitchRow }, onClick: () => setMarginsOpen(!marginsOpen), "aria-expanded": marginsOpen, "data-margins": "" }, /* @__PURE__ */ h("span", null, "Margins"), /* @__PURE__ */ h(Icon, { name: marginsOpen ? "chevronDown" : "chevronRight", size: 18 })), marginsOpen && /* @__PURE__ */ h("div", { style: styles.printMargins }, [["y", "Top & bottom", 4 * 24], ["x", "Sides", 8 * 24]].map(([k, label, max]) => /* @__PURE__ */ h("div", { key: k, style: styles.printMarginRow }, /* @__PURE__ */ h("span", null, label), /* @__PURE__ */ h("span", { style: styles.wsCount }, /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] <= 24, onClick: () => setMargin({ ...margin, [k]: Math.max(24, margin[k] - 24) }), "aria-label": "Smaller " + label.toLowerCase() + " margin" }, "\u2212"), /* @__PURE__ */ h("span", { style: styles.printMarginValue, "data-margin": k }, margin[k] / 96, " in"), /* @__PURE__ */ h("button", { style: { ...styles.wsStep, ...styles.wsStepBig }, disabled: margin[k] >= max, onClick: () => setMargin({ ...margin, [k]: Math.min(max, margin[k] + 24) }), "aria-label": "Bigger " + label.toLowerCase() + " margin" }, "+"))))), /* @__PURE__ */ h("button", { style: { ...styles.modalConfirm, width: "100%", marginTop: 16, opacity: pdf && pdf !== "error" ? 1 : 0.5 }, disabled: !pdf || pdf === "error", onClick: sharePdf, "data-share-pdf": "" }, pdf === "error" ? "Couldn't make the PDF" : pdf ? "Share / Print PDF" : "Making the PDF\u2026"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => onCopy(text()) }, "Copy as text"), /* @__PURE__ */ h("button", { style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close")));
 }
@@ -12812,6 +13184,10 @@ const rawStyles = {
   packAddIcon: { width: 36, display: "flex", alignItems: "center", paddingLeft: 3, boxSizing: "border-box", flexShrink: 0 },
   packAddBox: { margin: "0 0 0 72px", padding: "10px 0 12px", borderBottom: "1px solid var(--line)" },
   packOnly: { fontFamily: "var(--body)", fontSize: 13, color: "var(--gold)", flexShrink: 0 },
+  plotBox: { flex: 1, minHeight: 0, overflow: "auto", overscrollBehavior: "contain", padding: 0 },
+  plotPage: { display: "block", width: "100%", background: "#fff", cursor: "zoom-in" },
+  plotFoot: { flexShrink: 0, padding: "12px 14px calc(4px + env(safe-area-inset-bottom))", borderTop: "1px solid var(--line)", background: "var(--bg)" },
+  plotFootRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 },
   packTextBtn: { display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "4px 0", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, flexShrink: 0, cursor: "pointer" },
   remRow: { position: "relative", overflow: "hidden" },
   remInner: { position: "relative", zIndex: 1, display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 2px 0", background: "var(--bg)", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" },
