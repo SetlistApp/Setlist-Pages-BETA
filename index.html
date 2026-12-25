@@ -1146,7 +1146,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta12";
+const APP_VERSION = "2.3.0.1-beta13";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5096,6 +5096,7 @@ function App() {
       viewId: activeViewId,
       views,
       onChange: (fn) => changeShared("packing", fn),
+      onBooking: (fn) => changeShared("booking", fn),
       onClose: () => setShowPacking(false)
     }
   ), showBooking && /* @__PURE__ */ h(
@@ -5672,9 +5673,9 @@ const BOOKING_FOLLOWS = {
   "bk-backline-4": ["bk-backline-3", "Yes"]
 };
 const BOOKING_PACKS = [
-  { is: (it) => it.group === "pk-pa", learned: true, ask: (pick) => pick("bk-sound-0") },
-  { is: (it) => it.group === "pk-fullkit", ask: (pick) => pick("bk-backline-0") === "Yes" || pick("bk-backline-1") === "Yes" && pick("bk-backline-2") === "Another band" ? "Yes" : pick("bk-backline-0") },
-  { is: (it) => /\bbass amp\b/i.test(it.text), ask: (pick) => pick("bk-backline-3") === "Yes" || pick("bk-backline-4") === "Yes" ? "Yes" : pick("bk-backline-3") }
+  { is: (it) => it.group === "pk-pa", house: "bk-sound-0", ask: (pick) => pick("bk-sound-0") },
+  { is: (it) => it.group === "pk-fullkit", house: "bk-backline-0", ask: (pick) => pick("bk-backline-0") === "Yes" || pick("bk-backline-1") === "Yes" && pick("bk-backline-2") === "Another band" ? "Yes" : pick("bk-backline-0") },
+  { is: (it) => /\bbass amp\b/i.test(it.text), house: "bk-backline-3", whole: (it) => !/\b(cables?|cords?|power|iec)\b/i.test(it.text), ask: (pick) => pick("bk-backline-3") === "Yes" || pick("bk-backline-4") === "Yes" ? "Yes" : pick("bk-backline-3") }
 ];
 function bookingKind(it) {
   const k = { ...BOOKING_KINDS[it.id] || {}, ...it.yn !== void 0 ? { yn: it.yn, picks: null } : {} };
@@ -5694,11 +5695,14 @@ function venueKey(text) {
   return words.join("");
 }
 const VENUE_SPELLING = { beumonts: "Beaumont's" };
+const VENUE_SAME = { beumonts: "beaumonts", holdingcompany: "thc" };
 function venuePlaceKey(place) {
-  return VENUE_SPELLING[place] ? venueKey(VENUE_SPELLING[place]) : place;
+  return VENUE_SAME[place] || place;
 }
 const VENUE_FACTS = {
   beaumonts: { date: "2026-12-12", answers: { "bk-sound-0": "Yes", "bk-sound-2": "Yes", "bk-backline-0": "No", "bk-backline-3": "No" } },
+  thc: { date: "", answers: { "bk-backline-3": "Yes" } },
+  // no one show it's from
   roxy: { date: "2026-08-29", answers: { "bk-sound-0": "Yes", "bk-sound-2": "Yes", "bk-backline-0": "No", "bk-backline-3": "No" } }
 };
 function splitShowName(name) {
@@ -5742,7 +5746,7 @@ function venueList(shows, venues, exceptId) {
   showPlaces(shows, venues).filter((x) => x.id !== exceptId).sort((a, b) => b.date.localeCompare(a.date)).forEach((x) => {
     const venue = VENUE_SPELLING[venueKey(x.venue)] || x.venue;
     let at = out.find((o) => o.place === x.place);
-    if (!at) out.push(at = { place: x.place, venue, keys: [] });
+    if (!at) out.push(at = { place: x.place, venue, keys: Object.keys(VENUE_SAME).filter((k) => VENUE_SAME[k] === x.place) });
     [venueKey(venue), venueKey(x.venue)].forEach((k) => {
       if (!at.keys.includes(k)) at.keys.push(k);
     });
@@ -5817,31 +5821,59 @@ function bookingAnswers(booking, show, earlier, times, facts) {
   });
   return out;
 }
-function venueNotNeeded(packing, earlier) {
-  const p = packing || {};
-  const at = (f, id) => (p[f] || {})[id] || {};
-  const known = {}, against = {};
-  earlier.forEach(({ id: showId }) => {
-    const skip = at("skip", showId), checks = at("checks", showId), packed = at("packed", showId);
-    if (![skip, checks, packed].some((m) => Object.keys(m).length)) return;
-    (/* @__PURE__ */ new Set([...Object.keys(known), ...Object.keys(skip), ...Object.keys(checks), ...Object.keys(packed)])).forEach((id) => {
-      const off = skip[id] === true ? true : skip[id] === false || checks[id] || packed[id] ? false : null;
-      if (off === null || known[id] === void 0 || off === known[id]) {
-        against[id] = 0;
-        if (off !== null && known[id] === void 0) known[id] = off;
-        return;
-      }
-      against[id] = (against[id] || 0) + 1;
-      if (against[id] >= 2) {
-        known[id] = off;
-        against[id] = 0;
-      }
+function venueAlways(show, place, ids, off, packing, answers) {
+  const all = packingWithList(packing).items.filter((it) => !it.only);
+  const rules = off && show.date ? BOOKING_PACKS.filter((r) => {
+    const need = all.filter((it) => r.is(it) && (!r.whole || r.whole(it)));
+    return need.length && need.every((it) => ids.includes(it.id));
+  }) : [];
+  const covered = all.filter((it) => rules.some((r) => r.is(it))).map((it) => it.id);
+  const was = { venues: ((packing || {}).venues || {})[place] || {}, skip: ((packing || {}).skip || {})[show.id] || {} };
+  const back = (now, then, list) => {
+    const out = { ...now || {} };
+    list.forEach((id) => {
+      if (then[id] !== void 0) out[id] = then[id];
+      else delete out[id];
     });
-  });
-  Object.keys(known).forEach((id) => {
-    if (!known[id]) delete known[id];
-  });
-  return known;
+    return out;
+  };
+  return {
+    undo: {
+      packing: (prev) => {
+        const p = packingWithList(prev);
+        return { ...p, venues: { ...p.venues || {}, [place]: back((p.venues || {})[place], was.venues, ids.concat(covered)) }, skip: { ...p.skip || {}, [show.id]: back((p.skip || {})[show.id], was.skip, ids) } };
+      },
+      booking: rules.length ? (prev) => {
+        const p = packingWithList(prev, BOOKING_STARTER);
+        const said = Object.fromEntries(rules.map((r) => r.house).filter((id) => answers[id] && answers[id].from === "show").map((id) => [id, answers[id].text]));
+        return { ...p, answers: { ...p.answers || {}, [show.id]: back((p.answers || {})[show.id], said, rules.map((r) => r.house)) } };
+      } : null
+    },
+    packing: (prev) => {
+      const p = packingWithList(prev);
+      const here = { ...(p.venues || {})[place] || {} };
+      ids.concat(covered).forEach((id) => {
+        if (covered.includes(id)) delete here[id];
+        else here[id] = off;
+      });
+      const mine = { ...(p.skip || {})[show.id] || {} };
+      const marked = (id) => ["checks", "packed"].some((f) => ((p[f] || {})[show.id] || {})[id]);
+      ids.forEach((id) => {
+        if (marked(id)) mine[id] = off;
+        else delete mine[id];
+      });
+      return { ...p, venues: { ...p.venues || {}, [place]: here }, skip: { ...p.skip || {}, [show.id]: mine } };
+    },
+    booking: rules.length ? (prev) => {
+      const p = packingWithList(prev, BOOKING_STARTER);
+      const mine = { ...(p.answers || {})[show.id] || {} };
+      rules.forEach((r) => {
+        const a = answers[r.house];
+        mine[r.house] = a && bookingPick(answers, r.house) === "Yes" ? a.text : "Yes";
+      });
+      return { ...p, answers: { ...p.answers || {}, [show.id]: mine } };
+    } : null
+  };
 }
 function showVenueMemory(show, shows, venues, booking, packing, times) {
   const earlier = earlierShowsHere(show, shows, venues);
@@ -5849,17 +5881,17 @@ function showVenueMemory(show, shows, venues, booking, packing, times) {
   const day = String(show.date || "").slice(0, 10);
   const answers = bookingAnswers(booking, show, earlier, times, known && (!day || day > known.date) ? known : null);
   const notNeeded = {};
-  const before = venueNotNeeded(packing, earlier);
+  const place = showVenue(show, venues).place;
+  const always = ((packing || {}).venues || {})[place] || {};
   packingWithList(packing).items.forEach((it) => {
     const rule = BOOKING_PACKS.find((r) => r.is(it));
-    const provided = rule ? rule.ask((id) => !rule.learned && answers[id] && answers[id].from === "last" ? "" : bookingPick(answers, id)) : "";
-    if (provided === "Yes") notNeeded[it.id] = "booking";
-    else if (before[it.id] && provided !== "No" && (!rule || rule.learned)) notNeeded[it.id] = "before";
+    if (always[it.id] === true) notNeeded[it.id] = "venue";
+    else if (always[it.id] !== false && rule && rule.ask((id) => bookingPick(answers, id)) === "Yes") notNeeded[it.id] = "booking";
   });
   const list = packingWithList(booking, BOOKING_STARTER);
   const skip = bookingSkips(list, show.id, answers);
   const left = list.items.filter((it) => (!it.only || it.only === show.id) && list.groups.some((g) => g.id === it.group) && !skip[it.id] && (!answers[it.id] || answers[it.id].from === "last")).length;
-  return { venue: showVenue(show, venues).venue, answers, notNeeded, left };
+  return { venue: showVenue(show, venues).venue, place, answers, notNeeded, left };
 }
 function bookingSkips(list, showId, answers) {
   const out = { ...(list.skip || {})[showId] || {} };
@@ -6158,7 +6190,7 @@ function BookingInput({ value, label, inputRef, onSave, onDone }) {
     }
   );
 }
-function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, onClose }) {
+function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, onBooking, onClose }) {
   const booking = kind === "booking";
   const starter = booking ? BOOKING_STARTER : PACKING_STARTER;
   const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
@@ -6267,11 +6299,37 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     const ids = packIds(id);
     setStage(id, ids, allMarked(ids) ? 0 : 1);
   }
+  const venueIds = (ids) => !booking && show && memory && memory.place && onBooking ? ids.filter((x) => mine.some((it) => it.id === x && !it.only)) : [];
   function hide(id) {
     const ids = idsOf(id).filter((x) => !skip[x]);
+    if (venueIds(ids).length) setMenu({ id, off: ids });
+    else hideNow(id, ids);
+  }
+  function hideNow(id, ids) {
     const was = { skip: ownSkip };
     setSkip(ids, true);
     offerUndo(nameOf(id) + " not needed this show", () => onChange((p) => packingMarks(p, showId, was, { skip: ids }, starter)));
+  }
+  function always(id, ids, off) {
+    const own = ids.filter((x) => !venueIds(ids).includes(x));
+    const v = venueAlways(show, memory.place, venueIds(ids), off, list, memory.answers);
+    onChange((p) => {
+      const next = v.packing(p);
+      return own.length ? packingMarks(next, showId, { skip: Object.fromEntries(own.map((x) => [x, off])) }, { skip: own }, starter) : next;
+    });
+    if (v.booking) onBooking(v.booking);
+    offerUndo(nameOf(id) + (off ? ": never needed at " : ": always needed at ") + memory.venue, () => {
+      onChange((p) => {
+        const next = v.undo.packing(p);
+        return own.length ? packingMarks(next, showId, { skip: ownSkip }, { skip: own }, starter) : next;
+      });
+      if (v.undo.booking) onBooking(v.undo.booking);
+    });
+  }
+  function putBack(x) {
+    const id = x.group ? "g:" + x.id : x.id;
+    if (venueIds(x.ids).some((i) => offByVenue[i])) setMenu({ id, back: x.ids });
+    else setSkip(x.ids, false);
   }
   const scrollRef = useRef(null);
   const canSwipe = !swiping && !loadOut;
@@ -6335,7 +6393,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
   const hidden = groups.flatMap((g) => {
     const all = mine.filter((it) => it.group === g.id);
     const off = all.filter((it) => skip[it.id]);
-    if (off.length && off.length === all.length) return [{ id: g.id, name: g.name, sub: all.length + (all.length === 1 ? " item" : " items"), ids: all.map((it) => it.id) }, ...all.length > 1 ? all.map((it) => ({ id: it.id, name: it.text, sub: "", ids: [it.id], inside: true })) : []];
+    if (off.length && off.length === all.length) return [{ id: g.id, group: true, name: g.name, sub: all.length + (all.length === 1 ? " item" : " items"), ids: all.map((it) => it.id) }, ...all.length > 1 ? all.map((it) => ({ id: it.id, name: it.text, sub: "", ids: [it.id], inside: true })) : []];
     return off.map((it) => ({ id: it.id, name: it.text, sub: g.name, ids: [it.id] }));
   });
   function menuItems() {
@@ -6346,6 +6404,13 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       setMenu(null);
       fn();
     };
+    if (menu.off || menu.back) {
+      const ids = menu.off || menu.back, off = !!menu.off;
+      return [
+        { label: "Just this show", icon: "clock", onClick: go(() => off ? hideNow(id, ids) : setSkip(ids, false)) },
+        { label: "Every time at " + memory.venue, icon: "list", onClick: go(() => always(id, ids, off)) }
+      ];
+    }
     const out = [];
     if (menu.move) {
       return groups.map((g) => ({ label: g.name, checked: g.id === t.group, onClick: go(() => {
@@ -6355,7 +6420,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     if (!loadOut) {
       const ids = packIds(id);
       if (ids.length) out.push({ label: allMarked(ids) ? "Not packed" : "Packed", icon: "check", onClick: go(() => flipPacked(id)) });
-      if (idsOf(id).length) out.push({ label: "Not needed this show", icon: "minusCircle", onClick: go(() => hide(id)) });
+      if (idsOf(id).length) out.push({ label: booking ? "Not needed this show" : "Not needed", icon: "minusCircle", onClick: go(() => hide(id)) });
     }
     if (booking && !group) {
       const own = answers[id] && ["show", "check"].includes(answers[id].from);
@@ -6400,6 +6465,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     });
     return out;
   }
+  const backOf = (id) => scrollRef.current && [...scrollRef.current.querySelectorAll("[data-put-back]")].find((el) => el.dataset.putBack === id);
   function anchorOf(id) {
     const esc = window.CSS && CSS.escape ? CSS.escape(id) : id;
     return scrollRef.current && scrollRef.current.querySelector('.sl-wrap[data-id="' + esc + '"] [data-row]');
@@ -6483,7 +6549,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     }), !isClosed && !loadOut && !(booking && asking) && (typing.editingId === adding ? /* @__PURE__ */ h(PackAddRow, { placeholder: booking ? "New question" : "New item", canOnly: !!show, inputRef: typing.inputRef(adding), onAdd: (text, only) => add(g.id, text, only), onDone: () => stopTyping(adding) }) : /* @__PURE__ */ h("button", { type: "button", "data-dnd": "other", onClick: () => typing.edit(adding), "aria-label": "Add item to " + g.name, style: { ...styles.packAddLine, ...booking ? { paddingLeft: 0 } : {} } }, /* @__PURE__ */ h("span", { style: styles.packAddIcon }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" })), /* @__PURE__ */ h("span", { style: { ...styles.packItemBody, color: "var(--dim)", fontSize: 16.5 } }, booking ? "Add question" : "Add item"))));
   }
   const tabs = [["pack", "Pack"], ["out", "Load out"]];
-  const venueNotes = loadOut || !Object.keys(byVenue).length ? [] : [["booking", "Provided, so left off: "], ["before", "Left off, not needed at " + memory.venue + " before: "]].map(([why, text]) => {
+  const venueNotes = loadOut || !Object.keys(byVenue).length ? [] : [["booking", "Provided, so left off: "], ["venue", "Never needed at " + memory.venue + ": "]].map(([why, text]) => {
     const names = hidden.filter((x) => !x.inside && x.ids.every((id) => byVenue[id] === why)).map((x) => x.name);
     return names.length ? text + names.join(", ") : "";
   }).filter(Boolean);
@@ -6510,8 +6576,8 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       const ids = confirmIds;
       answer(Object.fromEntries(ids.map((id) => [id, answers[id].text])));
       offerUndo(ids.length + " confirmed", () => answer(Object.fromEntries(ids.map((id) => [id, ""]))));
-    }, style: { ...styles.packTextBtn, padding: "14px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "check", size: 16, color: "var(--gold)" }), " ", "All " + confirmIds.length + " from last time are still right"), booking && asking && !kept.current.size && /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Nothing left to ask."), blocks.map(renderBlock), !loadOut && !(booking && asking) && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => setSkip(x.ids, false), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
-    menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: anchorOf(menu.id), lift: true, header: nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
+    }, style: { ...styles.packTextBtn, padding: "14px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "check", size: 16, color: "var(--gold)" }), " ", "All " + confirmIds.length + " from last time are still right"), booking && asking && !kept.current.size && /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Nothing left to ask."), blocks.map(renderBlock), !loadOut && !(booking && asking) && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", "data-put-back": (x.group ? "g:" : "") + x.id, onClick: () => putBack(x), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
+    menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { key: menu.off || menu.back ? "venue" : "menu", anchor: menu.back ? backOf(menu.id) : anchorOf(menu.id), lift: !menu.back && !menu.off, header: menu.off ? "Leave off: " + nameOf(menu.id) : menu.back ? "Put back: " + nameOf(menu.id) : nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
     /* @__PURE__ */ h(UndoToast, { toast: undo && !menu && undo.toast, onUndo: () => {
       const u = undo;
       setUndo(null);
