@@ -1133,6 +1133,7 @@ const RELOAD_SNAPSHOT_MAX_AGE_MS = 6e4;
 const PENDING_EDITS_KEY = storageKey(LEGACY_PENDING_EDITS_KEY, storageChannel());
 const GENERAL_TODOS_PENDING_KEY = storageKey("bandSetlist_pendingGeneralTodos", storageChannel());
 const SHARED_SAVES_PENDING_KEY = storageKey("bandSetlist_pendingSharedSaves", storageChannel());
+const PREF_PACK_FOLD_KEY = storageKey("bandSetlist_packFold", storageChannel());
 const AUTO_DRIVE_SCAN_KEY = storageKey("bandSetlist_lastAutoDriveScan", storageChannel());
 const PENDING_EDITS_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
 const RETRY_DELAY_MS = 3e3;
@@ -1145,7 +1146,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta9";
+const APP_VERSION = "2.3.0.1-beta10";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5520,24 +5521,63 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
 }
 const PACKING_STARTER = (() => {
   const src = [
-    ["print", "Printouts", "Goes to every show", ["Set lists", "Stage plot", "Input list"], "view1", 3],
-    ["alex", "Alex: Keys", "", ["Keyboard", "Keyboard stand", "Pedals and cable loom", "Keyboard power cable (IEC)", "DI box", "Clip-on mic mount"], "view1", 3, ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"], "Alex"],
+    ["print", "Printouts", "Goes to every show", ["Set lists", "Stage plot", "Input list"], "", 5, { 3: ["Set lists", "Stage plot", "Input list"] }, "", "view1"],
+    // was under Alex
+    [
+      "alex",
+      "Alex: Keys",
+      "",
+      ["Keyboard", "Keyboard stand", "Pedals and cable loom", "Keyboard power cable (IEC)", "DI box", "Clip-on mic mount"],
+      "view1",
+      3,
+      { 1: ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"] },
+      "Alex"
+    ],
     ["alexguitar", "Alex: Guitar", "", ["Guitar", "Helix Floor", "Guitar cable", "Helix power cable (IEC)", "Picks", "Capo (if needed)", "Slide (if needed)"], "view1", 3],
     ["alexpower", "Alex: Power and spares", "", ["Extension cable with tri-tap (keys + guitar)", "Spare cables: quarter-inch, IEC, TRS (keyboard pedals)"], "view1", 3],
-    ["alexother", "Alex: Sax", "", ["Neck strap", "Wireless mic transmitter", "Wireless mic receiver", "Sax body and neck", "Mouthpiece, ligature and reed", "Spare reeds", "Sax stand"], "view1", 4, ["Sax", "Sax wireless", "Vocal mic", "Cable bag"], "Alex: Sax and vocals", 3],
-    ["alexvocals", "Alex: Vocals and cables", "", ["Vocal mic", "Cable bag"], "view1", 4],
-    ["breakables", "Drums: Breakables", "Goes to every show", ["Snare drum", "Cymbals", "Cymbal wing nuts", "Hi-hat clutch", "Kick pedal", "Throne", "Sticks", "Drum key", "Phone holder"], "view2", 2, ["Cymbals", "Snare", "Kick pedal", "Sticks"]],
-    ["fullkit", "Drums: Full kit", "Swipe left if a kit is provided", ["Drum rug", "Shells (kick, toms, tom stands)", "Snare stand", "Hi-hat stand", "Cymbal stands", "Sandbag for the kick"], "view2", 2, ["Kick drum", "Toms", "Stands"]],
-    ["caleb", "Caleb", "", ["Bass", "Bass amp"], "view3", 4, ["Bass"]],
-    ["dan", "Dan", "", ["Guitar"], "view4"],
-    ["pa", "PA", "Swipe left if the venue has one", ["Speakers", "Speaker stands", "Mixer", "PA cables"]],
-    ["merch", "Merch", "", ["Merch"]],
+    [
+      "alexother",
+      "Alex: Sax",
+      "",
+      ["Neck strap", "Wireless mic transmitter", "Wireless mic receiver", "Sax stand", "Sax body and neck", "Mouthpiece, ligature and reed", "Spare reeds"],
+      "view1",
+      5,
+      { 3: ["Sax", "Sax wireless", "Vocal mic", "Cable bag"], 4: ["Neck strap", "Wireless mic transmitter", "Wireless mic receiver", "Sax body and neck", "Mouthpiece, ligature and reed", "Spare reeds", "Sax stand"] },
+      "Alex: Sax and vocals"
+    ],
+    [
+      "breakables",
+      "Drums: Breakables",
+      "Goes to every show",
+      ["Snare drum", "Cymbals", "Cymbal wing nuts", "Hi-hat clutch", "Kick pedal", "Throne", "Sticks", "Drum key", "Phone holder"],
+      "view2",
+      2,
+      { 1: ["Cymbals", "Snare", "Kick pedal", "Sticks"] }
+    ],
+    [
+      "fullkit",
+      "Drums: Full kit",
+      "Swipe left if a kit is provided",
+      ["Drum rug", "Shells (kick, toms, tom stands)", "Snare stand", "Hi-hat stand", "Cymbal stands", "Sandbag for the kick"],
+      "view2",
+      2,
+      { 1: ["Kick drum", "Toms", "Stands"] }
+    ],
+    // Every thing that says "bass amp" stays home when the venue has one (BOOKING_PACKS), so nothing else may say it.
+    ["caleb", "Caleb", "", ["Bass", "Bass cable", "Bass stand (we usually pack it)", "Phone holder mount (we usually pack it)", "Bass amp", "Bass amp power cable (IEC)"], "view3", 5, { 1: ["Bass"], 4: ["Bass", "Bass amp"] }],
+    // One short list, no sections (Alex: "really simple"); the acoustic and its DI are one-offs.
+    ["dan", "Dan", "", ["2 guitars", "2 guitar stands", "Kemper pedalboard", "Kemper power cable (IEC)", "Guitar cable (quarter-inch)", "Spare cables: quarter-inch, IEC", "Clip-on phone holder"], "view4", 5, { 1: ["Guitar"] }],
+    // Alex's mics and XLRs only come along with the PA (Alex): a venue's sound person uses their own.
+    ["pa", "PA", "Swipe left if the venue has one", ["Speakers", "Speaker stands", "Mixer", "iPad and charger", "Router (for the iPad)", "Mics", "Mic stands", "DIs", "XLR cables", "Spare quarter-inch cables", "IEC power cables (speakers, plus spares for everyone)", "Power: extension cords, power strips, tri-taps"], "", 5, { 1: ["Speakers", "Speaker stands", "Mixer", "PA cables"] }],
+    ["merch", "Merch", "", ["Table", "Hat stand", "Merch box"], "", 5, { 1: ["Merch"] }],
     ["recording", "Recording", "", ["Camera", "Audio recorder"]]
   ];
   const itemId = (id, rev, i) => "pk-" + id + (rev ? "-r" + rev : "") + "-" + i;
   return {
     rev: Math.max(...src.map((s) => s[5] || 1)),
-    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was, wasName, since = was ? 1 : rev]) => ({ group: "pk-" + id, rev, since, wasName, was: Object.fromEntries((was || []).map((text, i) => [itemId(id, since > 1 ? since : 0, i), text])) })),
+    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was = {}, wasName, wasWho]) => ({ group: "pk-" + id, rev, was, wasName, wasWho, since: Math.min(rev, ...Object.keys(was).map(Number)) })),
+    // Sections Alex dropped: what the band added there itself moves to `into`.
+    dropped: [{ group: "pk-alexvocals", rev: 5, into: "pk-pa", was: ["Vocal mic", "Cable bag"] }],
     groups: src.map(([id, name, note, , who]) => ({ id: "pk-" + id, name, note, ...who ? { who } : {} })),
     items: src.flatMap(([id, , , list, , rev]) => list.map((text, i) => ({ id: itemId(id, rev, i), group: "pk-" + id, text })))
   };
@@ -5546,21 +5586,34 @@ function packingRevised(p, starter) {
   const from = p.rev || 1;
   if (starter !== PACKING_STARTER || from >= PACKING_STARTER.rev) return p;
   let { groups, items, order } = p;
+  const ours = (it, group, texts) => !it.only && it.id.indexOf(group + "-") === 0 && texts.includes(it.text);
+  const plain = (text) => text.trim().toLowerCase().replace(/s$/, "");
+  PACKING_STARTER.dropped.filter((d) => d.rev > from && groups.some((g) => g.id === d.group) && groups.some((g) => g.id === d.into)).forEach((d) => {
+    items = items.filter((it) => !(it.group === d.group && ours(it, d.group, d.was))).map((it) => it.group === d.group ? { ...it, group: d.into } : it);
+    groups = groups.filter((g) => g.id !== d.group);
+    if (order) order = Object.fromEntries(Object.entries(order).map(([v, ids]) => [v, ids.filter((x) => x !== d.group)]));
+  });
   PACKING_STARTER.revised.filter((r) => r.rev > from).forEach((r) => {
     const all = PACKING_STARTER.groups;
     const n = all.findIndex((g) => g.id === r.group);
     if (r.since > from && !groups.some((g) => g.id === r.group)) {
       const at2 = (ids) => n ? ids.indexOf(all[n - 1].id) + 1 : 0;
-      const i = at2(groups.map((g) => g.id));
-      groups = [...groups.slice(0, i), all[n], ...groups.slice(i)];
+      const i2 = at2(groups.map((g) => g.id));
+      groups = [...groups.slice(0, i2), all[n], ...groups.slice(i2)];
       if (order) order = Object.fromEntries(Object.entries(order).map(([v, ids]) => [v, [...ids.slice(0, at2(ids)), r.group, ...ids.slice(at2(ids))]]));
     }
     if (!groups.some((g) => g.id === r.group)) return;
     if (r.wasName) groups = groups.map((g) => g.id === r.group && g.name === r.wasName ? { ...g, name: all[n].name } : g);
-    const kept = items.filter((it) => it.only || r.was[it.id] !== it.text);
-    const fresh = PACKING_STARTER.items.filter((it) => it.group === r.group && !kept.some((x) => x.id === it.id));
-    const at = kept.findIndex((it) => it.group === r.group);
-    items = at === -1 ? [...kept, ...fresh] : [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
+    if (r.wasWho) groups = groups.map((g) => g.id === r.group && g.who === r.wasWho ? { ...g, who: all[n].who || "" } : g);
+    const had = r.was[Math.max(...Object.keys(r.was).map(Number).filter((k) => k <= from))] || [];
+    const mine = items.filter((it) => it.group === r.group);
+    const stays = (text) => mine.find((it) => it.text === text && ours(it, r.group, had));
+    const now = PACKING_STARTER.items.filter((it) => it.group === r.group).map((it) => had.includes(it.text) ? stays(it.text) : mine.some((x) => !ours(x, r.group, had) && plain(x.text) === plain(it.text)) ? null : it).filter(Boolean);
+    const own = mine.filter((it) => !ours(it, r.group, had));
+    const at = items.findIndex((it) => it.group === r.group);
+    const rest = items.filter((it) => it.group !== r.group);
+    const i = at === -1 ? rest.length : items.slice(0, at).filter((it) => it.group !== r.group).length;
+    items = [...rest.slice(0, i), ...now, ...own, ...rest.slice(i)];
   });
   return { ...p, rev: PACKING_STARTER.rev, groups, items, ...order ? { order } : {} };
 }
@@ -5936,6 +5989,40 @@ function packingGroupsFor(p, viewId) {
   const rank = (g) => g.who === viewId ? 0 : !g.who ? 1 : 2;
   return p.groups.slice().sort((a, b) => rank(a) - rank(b));
 }
+function packingBlocks(groups, views) {
+  const nameOfWho = (who) => who && views && views[who] ? views[who].name : "";
+  const blocks = [];
+  groups.forEach((g) => {
+    const name = nameOfWho(g.who);
+    const key = name && groups.filter((x) => x.who === g.who).length > 1 ? "p:" + g.who : "g:" + g.id;
+    const at = blocks.find((b) => b.key === key);
+    if (at) at.groups.push(g);
+    else blocks.push({ key, who: name ? g.who : "", name, person: key[0] === "p", groups: [g] });
+  });
+  return blocks;
+}
+function packingReordered(blocks, seen) {
+  const sorted = (list, key) => {
+    const here = new Set(list.map(key));
+    const moved = seen.filter((k) => here.has(k));
+    const on = new Set(moved);
+    return list.map((x) => on.has(key(x)) ? list.find((y) => key(y) === moved[0] && moved.shift()) : x);
+  };
+  return sorted(blocks, (b) => b.key).flatMap((b) => sorted(b.groups, (g) => "g:" + g.id)).map((g) => g.id);
+}
+function packingMoved(p, id, groupId, after) {
+  const it = p.items.find((x) => x.id === id);
+  if (!it || !p.groups.some((g) => g.id === groupId)) return p;
+  const rest = p.items.filter((x) => x.id !== id);
+  const there = rest.filter((x) => x.group === groupId);
+  let at = rest.length;
+  if (after === null && there.length) at = rest.indexOf(there[0]);
+  else if (after) {
+    const i = rest.findIndex((x) => x.id === after);
+    if (i !== -1) at = i + 1;
+  }
+  return { ...p, items: [...rest.slice(0, at), { ...it, group: groupId }, ...rest.slice(at)] };
+}
 function packingPutBack(list, before, lost) {
   const out = list.slice();
   before.forEach((x, i) => {
@@ -5946,8 +6033,8 @@ function packingPutBack(list, before, lost) {
   });
   return out;
 }
-function PackSwipe({ id, packed, onMenu, children }) {
-  return /* @__PURE__ */ h("div", { "data-dnd": id.slice(0, 2) === "g:" ? "header" : "song", "data-id": id, "data-set": id, className: "sl-wrap", style: styles.packSwipe }, /* @__PURE__ */ h("div", { "data-under": "l", style: { ...styles.swipeUnderL, borderRadius: 0 } }, /* @__PURE__ */ h(Icon, { name: "check", size: 15, color: "var(--bg)" }), packed ? "Not packed" : "Packed"), /* @__PURE__ */ h("div", { "data-under": "r", style: { ...styles.swipeUnderR, ...styles.packUnderR } }, /* @__PURE__ */ h("span", { style: styles.swipeRemoveLabel }, "Not needed")), /* @__PURE__ */ h("div", { "data-row": "", className: "sl-row", style: styles.packSwipeRow, onContextMenu: (e) => {
+function PackSwipe({ id, top, packed, onMenu, children }) {
+  return /* @__PURE__ */ h("div", { "data-dnd": id.slice(0, 2) === "g:" ? "header" : "song", "data-top": top ? "" : void 0, "data-id": id, "data-set": id, className: "sl-wrap", style: styles.packSwipe }, /* @__PURE__ */ h("div", { "data-under": "l", style: { ...styles.swipeUnderL, borderRadius: 0 } }, /* @__PURE__ */ h(Icon, { name: "check", size: 15, color: "var(--bg)" }), packed ? "Not packed" : "Packed"), /* @__PURE__ */ h("div", { "data-under": "r", style: { ...styles.swipeUnderR, ...styles.packUnderR } }, /* @__PURE__ */ h("span", { style: styles.swipeRemoveLabel }, "Not needed")), /* @__PURE__ */ h("div", { "data-row": "", className: "sl-row", style: styles.packSwipeRow, onContextMenu: (e) => {
     if (e.target.tagName === "INPUT") return;
     e.preventDefault();
     onMenu(id);
@@ -5957,7 +6044,7 @@ function PackedBadge() {
   return /* @__PURE__ */ h("span", { style: styles.packBadge, "data-packed": "" }, /* @__PURE__ */ h(Icon, { name: "check", size: 12, color: "var(--bg)" }), "Packed");
 }
 function PackCheck({ state, label, onToggle, disabled }) {
-  return /* @__PURE__ */ h("button", { type: "button", role: "checkbox", "aria-checked": state === "some" ? "mixed" : state === "all", "aria-label": label, disabled, onClick: onToggle, style: { ...styles.packCheckBtn, opacity: disabled ? 0.35 : 1 } }, /* @__PURE__ */ h("span", { style: { ...styles.remCheck, marginTop: 0, ...state !== "none" ? styles.remCheckOn : {} } }, state === "all" && /* @__PURE__ */ h("span", { style: styles.remCheckDot }), state === "some" && /* @__PURE__ */ h("span", { style: styles.packCheckDash })));
+  return /* @__PURE__ */ h("button", { type: "button", role: "checkbox", "aria-checked": state === "some" || state === "packed" ? "mixed" : state === "all", "aria-label": label, disabled, onClick: onToggle, style: { ...styles.packCheckBtn, opacity: disabled ? 0.35 : 1 } }, /* @__PURE__ */ h("span", { style: { ...styles.remCheck, marginTop: 0, ...state !== "none" ? styles.remCheckOn : {} } }, state === "all" && /* @__PURE__ */ h("span", { style: styles.remCheckDot }), state === "some" && /* @__PURE__ */ h("span", { style: styles.packCheckDash }), state === "packed" && /* @__PURE__ */ h(Icon, { name: "check", size: 13, color: "var(--gold)" })));
 }
 function PackAddRow({ placeholder, inputRef, canOnly, onAdd, onDone }) {
   const [text, setText] = useState("");
@@ -6072,6 +6159,24 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
   const ready = packing !== void 0;
   const list = packingWithList(packing, starter);
   const groups = packingGroupsFor(list, viewId);
+  const blocks = packingBlocks(groups, booking ? null : views);
+  const [fold, setFold] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(PREF_PACK_FOLD_KEY)) || {};
+    } catch (e) {
+      return {};
+    }
+  });
+  const foldKey = (who) => viewId + ":" + who;
+  const isFolded = (who) => fold[foldKey(who)] !== void 0 ? fold[foldKey(who)] : who !== viewId;
+  const setFolded = (who, on) => {
+    const next = { ...fold, [foldKey(who)]: on };
+    setFold(next);
+    try {
+      localStorage.setItem(PREF_PACK_FOLD_KEY, JSON.stringify(next));
+    } catch (e) {
+    }
+  };
   const showId = show ? show.id : "none";
   const loadOut = mode === "out";
   const field = loadOut ? "out" : "checks";
@@ -6132,11 +6237,23 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     const t = thing(id);
     return t && (t.name || t.text) || "Item";
   };
+  const stageOf = (id) => ticks[id] ? 2 : packed[id] && !loadOut ? 1 : 0;
+  function setStage(id, ids, to) {
+    const was = { checks: marksOf("checks"), packed: marksOf("packed") };
+    onChange((p) => packingTicked(packingTicked(p, showId, ids, to > 0, "packed", starter), showId, ids, to > 1, "checks", starter));
+    if (isGroup(id)) offerUndo(nameOf(id) + [" not packed", " packed", " in the car"][to], () => onChange((p) => packingMarks(p, showId, was, { checks: ids, packed: ids }, starter)));
+  }
+  function tapCircle(id, ids) {
+    const low = Math.min(...ids.map(stageOf));
+    if (loadOut) mark(ids, !low, field);
+    else if (low === 2) setStage(id, ids, 0);
+    else setStage(id, ids.filter((x) => stageOf(x) === low), low + 1);
+  }
   const packIds = (id) => booking ? [] : idsOf(id).filter((x) => !ticks[x] && !skip[x]);
   const allMarked = (ids) => ids.every((x) => packed[x]);
   function flipPacked(id) {
     const ids = packIds(id);
-    mark(ids, !allMarked(ids), "packed");
+    setStage(id, ids, allMarked(ids) ? 0 : 1);
   }
   function hide(id) {
     const ids = idsOf(id).filter((x) => !skip[x]);
@@ -6147,21 +6264,27 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
   const scrollRef = useRef(null);
   const canSwipe = !swiping && !loadOut;
   useListGestures(scrollRef, {
-    canDrag: () => false,
+    canDrag: () => !booking && !loadOut,
     canDragHeader: true,
     headerActs: true,
     gap: 14,
-    onDrop: (ids, seq) => {
-      const moved = seq.filter((x) => x.kind === "header").map((x) => x.set.slice(2));
-      const seen = new Set(moved);
-      const next = groups.map((g) => seen.has(g.id) ? moved.shift() : g.id);
+    onDrop: (ids, seq, kind2) => {
+      if (kind2 !== "header") {
+        const i = seq.findIndex((x) => x.id === ids[0]);
+        const head = seq.slice(0, i).reverse().find((x) => x.kind === "header") || seq.find((x) => x.kind === "header");
+        const above = seq.slice(0, i).reverse().find((x) => x.kind !== "other");
+        const block = blocks.find((b) => b.key === head.set);
+        moveWithUndo(ids[0], block ? block.groups[0].id : head.set.slice(2), above && above.kind === "song" ? above.id : null);
+        return;
+      }
+      const next = packingReordered(blocks, seq.filter((x) => x.kind === "header").map((x) => x.set));
       edit((p) => ({ ...p, order: { ...p.order || {}, [viewId]: next } }));
     },
     canSwipeRight: (id) => canSwipe && packIds(id).length > 0,
     canSwipeLeft: (id) => canSwipe && idsOf(id).length > 0,
     onSwipeRight: flipPacked,
     onSwipeLeft: hide,
-    onHold: (id) => setMenu(id ? { id } : null)
+    onHold: (id) => setMenu(id && id.slice(0, 2) !== "p:" ? { id } : null)
   });
   function reset() {
     const was = {}, ids = {};
@@ -6187,6 +6310,13 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     if (only) it.only = showId;
     edit((p) => ({ ...p, items: [...p.items, it] }));
   }
+  const moveTo = (id, groupId, after) => edit((p) => packingMoved(p, id, groupId, after));
+  function moveWithUndo(id, groupId, after) {
+    const t = thing(id);
+    const was = list.items.slice(0, list.items.indexOf(t)).reverse().find((x) => x.group === t.group);
+    moveTo(id, groupId, after);
+    if (groupId !== t.group) offerUndo(nameOf(id) + " moved to " + nameOf("g:" + groupId), () => moveTo(id, t.group, was ? was.id : null));
+  }
   const patchItem = (id, fn) => edit((p) => ({ ...p, items: p.items.map((x) => x.id === id ? fn(x) : x) }));
   const patchGroup = (id, patch) => edit((p) => ({ ...p, groups: p.groups.map((g) => g.id === id ? { ...g, ...patch } : g) }));
   const stopTyping = (id) => typing.setEditingId((cur) => cur === id ? null : cur);
@@ -6205,6 +6335,11 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       fn();
     };
     const out = [];
+    if (menu.move) {
+      return groups.map((g) => ({ label: g.name, checked: g.id === t.group, onClick: go(() => {
+        if (g.id !== t.group) moveWithUndo(id, g.id);
+      }) }));
+    }
     if (!loadOut) {
       const ids = packIds(id);
       if (ids.length) out.push({ label: allMarked(ids) ? "Not packed" : "Packed", icon: "check", onClick: go(() => flipPacked(id)) });
@@ -6221,6 +6356,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       out.push({ label: "Remember for the venue", checked: !how.fresh, onClick: go(() => patchItem(id, (x) => ({ ...x, fresh: !how.fresh }))) });
     }
     out.push({ label: "Rename", icon: "pencil", onClick: go(() => typing.edit(t.id)) });
+    if (!booking && !group && groups.length > 1) out.push({ label: "Move to section", icon: "chevronRight", onClick: () => setMenu({ id, move: true }) });
     if (group) {
       const whoName = t.who && views && views[t.who] ? views[t.who].name : "";
       if (menu.who) {
@@ -6287,19 +6423,34 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       answer({ [it.id]: a.text });
     }, "aria-label": "Still right: " + it.text, style: styles.bookStill }, "Still right"))));
   }
-  function renderGroup(g) {
+  function renderBlock(b) {
+    if (!b.person) return renderGroup(b.groups[0], b);
+    const items = needed.filter((it) => b.groups.some((g) => g.id === it.group));
+    if (loadOut && !items.length) return null;
+    const folded = isFolded(b.who);
+    const inCar = items.filter((it) => ticks[it.id]).length;
+    const n = items.filter((it) => stageOf(it.id)).length;
+    const full = items.length > 0 && n === items.length;
+    const count = !items.length ? "" : loadOut ? n + "/" + items.length + " loaded" : full && inCar ? inCar < items.length ? inCar + "/" + items.length + " in the car" : "In the car" : n + "/" + items.length + " packed";
+    return /* @__PURE__ */ h("div", { key: b.key, style: styles.packPerson, "data-pack-person": b.who }, /* @__PURE__ */ h("div", { "data-dnd": "header", "data-top": "", "data-set": b.key, "data-id": b.key, style: { background: "var(--bg)" } }, /* @__PURE__ */ h("button", { type: "button", onClick: () => setFolded(b.who, !folded), "aria-expanded": !folded, "aria-label": b.name + (folded ? ", show sections" : ", hide sections"), style: { ...styles.packHeadBtn, ...styles.packPersonBtn } }, /* @__PURE__ */ h("span", { style: { ...styles.packPersonName, ...full && inCar === items.length ? styles.remTextDone : {} } }, b.name), !loadOut && full && !inCar ? /* @__PURE__ */ h(PackedBadge, null) : /* @__PURE__ */ h("span", { style: styles.packCount }, count), /* @__PURE__ */ h(Icon, { name: folded ? "chevronRight" : "chevronDown", size: 18, color: "var(--dim)" }))), !folded && b.groups.map((g) => renderGroup(g, b)));
+  }
+  function renderGroup(g, block) {
+    const title = block.person && g.name.indexOf(block.name + ": ") === 0 ? g.name.slice(block.name.length + 2) : g.name;
+    const single = !block.person && block.who;
     const all = mine.filter((it) => it.group === g.id);
     const items = all.filter((it) => !skip[it.id] && (!booking || !asking || kept.current.has(it.id)));
     if (booking && asking && !items.length) return null;
     if (all.length ? !items.length : loadOut) return null;
     const closeKey = g.id + ":" + mode;
-    const n = items.filter((it) => ticks[it.id]).length;
-    const state = items.length && n === items.length ? "all" : n ? "some" : "none";
-    const allPacked = !loadOut && n < items.length && items.every((it) => ticks[it.id] || packed[it.id]);
-    const isClosed = closed[closeKey] !== void 0 ? closed[closeKey] : !booking && state === "all";
+    const inCar = items.filter((it) => ticks[it.id]).length;
+    const n = booking ? inCar : items.filter((it) => stageOf(it.id)).length;
+    const full = items.length > 0 && n === items.length;
+    const allPacked = !loadOut && !booking && full && inCar < items.length;
+    const state = allPacked ? "packed" : full ? "all" : n ? "some" : "none";
+    const isClosed = closed[closeKey] !== void 0 ? closed[closeKey] : !booking && full || !!(single && isFolded(single));
     const naming = typing.editingId === g.id, noting = typing.editingId === "note:" + g.id;
     const adding = "add:" + g.id;
-    return /* @__PURE__ */ h("div", { key: g.id, style: styles.packGroup, "data-pack-group": g.id }, /* @__PURE__ */ h(PackSwipe, { id: "g:" + g.id, packed: allPacked, onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: styles.packHead }, !booking && /* @__PURE__ */ h(
+    return /* @__PURE__ */ h("div", { key: g.id, style: styles.packGroup, "data-pack-group": g.id }, /* @__PURE__ */ h(PackSwipe, { id: "g:" + g.id, top: !block.person, packed: allPacked, onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: styles.packHead }, !booking && /* @__PURE__ */ h(
       PackCheck,
       {
         state,
@@ -6310,14 +6461,17 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
             const { [closeKey]: _, ...rest } = c;
             return rest;
           });
-          mark(items.map((it) => it.id), state !== "all", field);
+          tapCircle("g:" + g.id, items.map((it) => it.id));
         }
       }
-    ), naming || noting ? /* @__PURE__ */ h("div", { style: { ...styles.packHeadBtn, cursor: "default" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, naming ? /* @__PURE__ */ h(PackRename, { label: "Group name", value: g.name, inputRef: typing.inputRef(g.id), onSave: (name) => patchGroup(g.id, { name }), onDone: () => stopTyping(g.id), style: styles.packGroupName }) : /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block" } }, g.name), noting ? /* @__PURE__ */ h(PackRename, { label: "Note", allowEmpty: true, value: g.note, inputRef: typing.inputRef("note:" + g.id), onSave: (note) => patchGroup(g.id, { note }), onDone: () => stopTyping("note:" + g.id), style: { fontSize: 16, color: "var(--dim)" } }) : g.note ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null)) : /* @__PURE__ */ h("button", { type: "button", onClick: () => setClosed((c) => ({ ...c, [closeKey]: !isClosed })), "aria-expanded": !isClosed, "aria-label": g.name + (isClosed ? ", show items" : ", hide items"), style: styles.packHeadBtn }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block", ...state === "all" ? styles.remTextDone : {} } }, g.name), g.note && !loadOut ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null), allPacked && /* @__PURE__ */ h(PackedBadge, null), items.length > 0 && /* @__PURE__ */ h("span", { style: styles.packCount }, n, "/", items.length), /* @__PURE__ */ h(Icon, { name: isClosed ? "chevronRight" : "chevronDown", size: 16, color: "var(--dim)" })))), !isClosed && items.map((it) => {
+    ), naming || noting ? /* @__PURE__ */ h("div", { style: { ...styles.packHeadBtn, cursor: "default" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, naming ? /* @__PURE__ */ h(PackRename, { label: "Group name", value: g.name, inputRef: typing.inputRef(g.id), onSave: (name) => patchGroup(g.id, { name }), onDone: () => stopTyping(g.id), style: styles.packGroupName }) : /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block" } }, title), noting ? /* @__PURE__ */ h(PackRename, { label: "Note", allowEmpty: true, value: g.note, inputRef: typing.inputRef("note:" + g.id), onSave: (note) => patchGroup(g.id, { note }), onDone: () => stopTyping("note:" + g.id), style: { fontSize: 16, color: "var(--dim)" } }) : g.note ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null)) : /* @__PURE__ */ h("button", { type: "button", onClick: () => {
+      setClosed((c) => ({ ...c, [closeKey]: !isClosed }));
+      if (single) setFolded(single, !isClosed);
+    }, "aria-expanded": !isClosed, "aria-label": g.name + (isClosed ? ", show items" : ", hide items"), style: styles.packHeadBtn }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block", ...block.person || booking ? {} : { fontSize: 18.5 }, ...state === "all" ? styles.remTextDone : {} } }, title), g.note && !loadOut ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null), allPacked && /* @__PURE__ */ h(PackedBadge, null), items.length > 0 && /* @__PURE__ */ h("span", { style: styles.packCount }, allPacked && inCar ? inCar + "/" + items.length + " in the car" : state === "all" && !loadOut && !booking ? "In the car" : n + "/" + items.length), /* @__PURE__ */ h(Icon, { name: isClosed ? "chevronRight" : "chevronDown", size: 16, color: "var(--dim)" })))), !isClosed && items.map((it) => {
       if (booking) return renderQuestion(it);
       const on = !!ticks[it.id];
-      const flip = () => mark([it.id], !on, field);
-      return /* @__PURE__ */ h(PackSwipe, { key: it.id, id: it.id, packed: !!packed[it.id], onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: { ...styles.packItem, ...styles.packItemIn }, "data-pack-item": it.id }, /* @__PURE__ */ h(PackCheck, { state: on ? "all" : "none", label: it.text, onToggle: flip }), typing.editingId === it.id ? /* @__PURE__ */ h("div", { style: { ...styles.packItemBody, ...styles.packItemText } }, /* @__PURE__ */ h(PackRename, { label: "Item name", value: it.text, inputRef: typing.inputRef(it.id), onSave: (text) => patchItem(it.id, (x) => ({ ...x, text })), onDone: () => stopTyping(it.id) })) : /* @__PURE__ */ h("div", { onClick: flip, style: { ...styles.packItemBody, ...styles.packItemText, ...on ? styles.remTextDone : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, it.text), it.only && /* @__PURE__ */ h("span", { style: styles.packOnly }, "This show"), !on && !loadOut && packed[it.id] && /* @__PURE__ */ h(PackedBadge, null))));
+      const flip = () => tapCircle(it.id, [it.id]);
+      return /* @__PURE__ */ h(PackSwipe, { key: it.id, id: it.id, packed: !!packed[it.id], onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: { ...styles.packItem, ...styles.packItemIn }, "data-pack-item": it.id }, /* @__PURE__ */ h(PackCheck, { state: on ? "all" : stageOf(it.id) ? "packed" : "none", label: it.text, onToggle: flip }), typing.editingId === it.id ? /* @__PURE__ */ h("div", { style: { ...styles.packItemBody, ...styles.packItemText } }, /* @__PURE__ */ h(PackRename, { label: "Item name", value: it.text, inputRef: typing.inputRef(it.id), onSave: (text) => patchItem(it.id, (x) => ({ ...x, text })), onDone: () => stopTyping(it.id) })) : /* @__PURE__ */ h("div", { onClick: flip, style: { ...styles.packItemBody, ...styles.packItemText, ...on ? styles.remTextDone : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, it.text), it.only && /* @__PURE__ */ h("span", { style: styles.packOnly }, "This show"), !loadOut && on && state !== "all" && /* @__PURE__ */ h("span", { style: styles.packCount }, "In the car"), !on && !allPacked && stageOf(it.id) === 1 && /* @__PURE__ */ h(PackedBadge, null))));
     }), !isClosed && !loadOut && !(booking && asking) && (typing.editingId === adding ? /* @__PURE__ */ h(PackAddRow, { placeholder: booking ? "New question" : "New item", canOnly: !!show, inputRef: typing.inputRef(adding), onAdd: (text, only) => add(g.id, text, only), onDone: () => stopTyping(adding) }) : /* @__PURE__ */ h("button", { type: "button", "data-dnd": "other", onClick: () => typing.edit(adding), "aria-label": "Add item to " + g.name, style: { ...styles.packAddLine, ...booking ? { paddingLeft: 0 } : {} } }, /* @__PURE__ */ h("span", { style: styles.packAddIcon }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" })), /* @__PURE__ */ h("span", { style: { ...styles.packItemBody, color: "var(--dim)", fontSize: 16.5 } }, booking ? "Add question" : "Add item"))));
   }
   const tabs = [["pack", "Pack"], ["out", "Load out"]];
@@ -6325,7 +6479,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     const names = hidden.filter((x) => !x.inside && x.ids.every((id) => byVenue[id] === why)).map((x) => x.name);
     return names.length ? text + names.join(", ") : "";
   }).filter(Boolean);
-  const hint = booking ? "Anyone can fill this in as they find out. Swipe left if a question doesn't apply." : loadOut ? "Everything you brought. Check it off as it goes back in the car." : "Swipe right when it's packed, left if it's not needed. Check it off when it's in the car.";
+  const hint = booking ? "Anyone can fill this in as they find out. Swipe left if a question doesn't apply." : loadOut ? "Everything you brought. Check it off as it goes back in the car." : "Tap once when it's packed, again when it's in the car. A section's circle does everything in it. Swipe left if it's not needed.";
   return /* @__PURE__ */ h(
     "div",
     {
@@ -6340,19 +6494,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       "data-packing-screen": kind || ""
     },
     /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, booking ? "Booking Checklist" : "Packing List")),
-    /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.todoScreenBody }, !ready ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, booking ? "The booking checklist" : "The packing list", " shows once the app has been online.") : /* @__PURE__ */ h(React.Fragment, null, !booking && /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0" }, role: "tablist" }, tabs.map(([m, label]) => /* @__PURE__ */ h("button", { key: m, type: "button", role: "tab", "aria-selected": mode === m, onClick: () => setMode(m), style: { ...styles.utab, ...mode === m ? styles.utabActive : {} } }, label))), /* @__PURE__ */ h("div", { style: styles.packShow }, /* @__PURE__ */ h("span", { style: styles.packShowName }, showName + (parts ? " \xB7 " + parts.mo + "/" + parts.d : "")), /* @__PURE__ */ h("span", { style: styles.packCount, "data-pack-total": "" }, totals), !started && /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 2 } }, hint), venueNotes.map((t) => /* @__PURE__ */ h("span", { key: t, style: { ...styles.packNote, marginTop: 2, color: "var(--text)" }, "data-venue-note": "" }, t)), venueNotes.length > 0 && !showHidden && /* @__PURE__ */ h(
-      "button",
-      {
-        type: "button",
-        style: { ...styles.packTextBtn, alignSelf: "flex-start", padding: "8px 0" },
-        onClick: () => {
-          flushNow(() => setShowHidden(true));
-          const el = scrollRef.current.querySelector("[data-pack-hidden]");
-          if (el) el.scrollIntoView({ block: "center" });
-        }
-      },
-      "See what's hidden"
-    )), booking && /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0", flexShrink: 0 }, role: "tablist" }, [[true, "To ask" + (leftCount ? " (" + leftCount + ")" : "")], [false, "All"]].map(([v, label]) => /* @__PURE__ */ h("button", { key: label, type: "button", role: "tab", "aria-selected": asking === v, onClick: () => {
+    /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.todoScreenBody }, !ready ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, booking ? "The booking checklist" : "The packing list", " shows once the app has been online.") : /* @__PURE__ */ h(React.Fragment, null, !booking && /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0" }, role: "tablist" }, tabs.map(([m, label]) => /* @__PURE__ */ h("button", { key: m, type: "button", role: "tab", "aria-selected": mode === m, onClick: () => setMode(m), style: { ...styles.utab, ...mode === m ? styles.utabActive : {} } }, label))), /* @__PURE__ */ h("div", { style: styles.packShow }, /* @__PURE__ */ h("span", { style: styles.packShowName }, showName + (parts ? " \xB7 " + parts.mo + "/" + parts.d : "")), /* @__PURE__ */ h("span", { style: styles.packCount, "data-pack-total": "" }, totals), !started && /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 2 } }, hint), venueNotes.map((t) => /* @__PURE__ */ h("span", { key: t, style: { ...styles.packNote, marginTop: 2, color: "var(--text)" }, "data-venue-note": "" }, t))), booking && /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0", flexShrink: 0 }, role: "tablist" }, [[true, "To ask" + (leftCount ? " (" + leftCount + ")" : "")], [false, "All"]].map(([v, label]) => /* @__PURE__ */ h("button", { key: label, type: "button", role: "tab", "aria-selected": asking === v, onClick: () => {
       kept.current = /* @__PURE__ */ new Set();
       setAsking(v);
       setClosed({});
@@ -6360,7 +6502,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       const ids = confirmIds;
       answer(Object.fromEntries(ids.map((id) => [id, answers[id].text])));
       offerUndo(ids.length + " confirmed", () => answer(Object.fromEntries(ids.map((id) => [id, ""]))));
-    }, style: { ...styles.packTextBtn, padding: "14px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "check", size: 16, color: "var(--gold)" }), " ", "All " + confirmIds.length + " from last time are still right"), booking && asking && !kept.current.size && /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Nothing left to ask."), groups.map(renderGroup), !loadOut && !(booking && asking) && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, showHidden ? "Hide not needed" : "Show not needed (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => setSkip(x.ids, false), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
+    }, style: { ...styles.packTextBtn, padding: "14px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "check", size: 16, color: "var(--gold)" }), " ", "All " + confirmIds.length + " from last time are still right"), booking && asking && !kept.current.size && /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Nothing left to ask."), blocks.map(renderBlock), !loadOut && !(booking && asking) && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => setSkip(x.ids, false), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
     menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: anchorOf(menu.id), lift: true, header: nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
     /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
       const u = undo;
@@ -8865,8 +9007,9 @@ function useListGestures(scrollRef, cfgIn) {
       if (g.kind === "header") {
         units = [];
         let cur = null;
+        const top = g.w.hasAttribute("data-top");
         items.forEach((n) => {
-          if (n.getAttribute("data-dnd") === "header") {
+          if (n.getAttribute("data-dnd") === "header" && (!top || n.hasAttribute("data-top"))) {
             cur = { els: [n] };
             units.push(cur);
           } else if (cur) cur.els.push(n);
@@ -12645,7 +12788,7 @@ function FloatMenu({ anchor, header, items, onClose, lift }) {
     const left = Math.max(10, Math.min(a.left - box.left + 4, box.width - w - 10));
     setPos({ top, left });
   }, [anchor, items.length, header]);
-  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), lift && /* @__PURE__ */ h("div", { ref: liftRef, style: styles.floatLift, "aria-hidden": "true" }), /* @__PURE__ */ h("div", { ref, style: { ...styles.floatMenu, top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? "visible" : "hidden" }, "data-swipe-ignore": "", "data-float-menu": "", role: "menu" }, header && /* @__PURE__ */ h("div", { style: styles.floatMenuHeader }, header), items.map(
+  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.floatShade, onClick: onClose, "data-swipe-ignore": "", "data-float-shade": "" }), lift && /* @__PURE__ */ h("div", { ref: liftRef, style: styles.floatLift, "aria-hidden": "true" }), /* @__PURE__ */ h("div", { ref, style: { ...styles.floatMenu, top: pos ? pos.top : 0, left: pos ? pos.left : 0, visibility: pos ? "visible" : "hidden", maxHeight: "calc(100% - 20px)", overflowY: "auto" }, "data-swipe-ignore": "", "data-float-menu": "", role: "menu" }, header && /* @__PURE__ */ h("div", { style: styles.floatMenuHeader }, header), items.map(
     (it, i) => it.node ? /* @__PURE__ */ h("div", { key: i, style: i || header ? styles.floatMenuLine : null }, it.node) : it.note ? /* @__PURE__ */ h("div", { key: i, style: { ...styles.floatMenuNote, ...i || header ? styles.floatMenuLine : {} } }, it.note) : /* @__PURE__ */ h(
       "button",
       {
@@ -13759,6 +13902,9 @@ const rawStyles = {
   packHidden: { display: "flex", alignItems: "center", gap: 12, minHeight: 52, padding: "4px 2px" },
   packShowName: { minWidth: 0, fontFamily: "var(--display)", fontWeight: 700, fontSize: 13.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   packGroup: { marginTop: 14, flexShrink: 0 },
+  packPerson: { marginTop: 14, flexShrink: 0 },
+  packPersonBtn: { width: "100%", minHeight: 52, padding: "8px 2px", borderBottom: "1px solid var(--line)" },
+  packPersonName: { flex: 1, minWidth: 0, fontFamily: "var(--display)", fontWeight: 700, fontSize: 18.5, lineHeight: 1.3, color: "var(--text)", overflowWrap: "anywhere" },
   packHead: { display: "flex", alignItems: "stretch", minHeight: 52 },
   packHeadBtn: { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: "8px 2px 8px 0", textAlign: "left", cursor: "pointer", WebkitTapHighlightColor: "transparent" },
   packGroupName: { fontFamily: "var(--display)", fontWeight: 700, fontSize: 16.5, lineHeight: 1.3, color: "var(--text)", overflowWrap: "anywhere" },
