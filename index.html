@@ -1146,7 +1146,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta10";
+const APP_VERSION = "2.3.0.1-beta11";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5564,13 +5564,14 @@ const PACKING_STARTER = (() => {
       { 1: ["Kick drum", "Toms", "Stands"] }
     ],
     // Every thing that says "bass amp" stays home when the venue has one (BOOKING_PACKS), so nothing else may say it.
-    ["caleb", "Caleb", "", ["Bass", "Bass cable", "Bass stand (we usually pack it)", "Phone holder mount (we usually pack it)", "Bass amp", "Bass amp power cable (IEC)"], "view3", 5, { 1: ["Bass"], 4: ["Bass", "Bass amp"] }],
+    ["caleb", "Bass", "", ["Bass", "Bass cable", "Bass stand (we usually pack it)", "Phone holder mount (we usually pack it)", "Bass amp", "Bass amp power cable (IEC)"], "view3", 6, { 1: ["Bass"], 4: ["Bass", "Bass amp"], 5: ["Bass", "Bass cable", "Bass stand (we usually pack it)", "Phone holder mount (we usually pack it)", "Bass amp", "Bass amp power cable (IEC)"] }, "Caleb"],
     // One short list, no sections (Alex: "really simple"); the acoustic and its DI are one-offs.
     ["dan", "Dan", "", ["2 guitars", "2 guitar stands", "Kemper pedalboard", "Kemper power cable (IEC)", "Guitar cable (quarter-inch)", "Spare cables: quarter-inch, IEC", "Clip-on phone holder"], "view4", 5, { 1: ["Guitar"] }],
     // Alex's mics and XLRs only come along with the PA (Alex): a venue's sound person uses their own.
     ["pa", "PA", "Swipe left if the venue has one", ["Speakers", "Speaker stands", "Mixer", "iPad and charger", "Router (for the iPad)", "Mics", "Mic stands", "DIs", "XLR cables", "Spare quarter-inch cables", "IEC power cables (speakers, plus spares for everyone)", "Power: extension cords, power strips, tri-taps"], "", 5, { 1: ["Speakers", "Speaker stands", "Mixer", "PA cables"] }],
     ["merch", "Merch", "", ["Table", "Hat stand", "Merch box"], "", 5, { 1: ["Merch"] }],
-    ["recording", "Recording", "", ["Camera", "Audio recorder"]]
+    // No revision for the stand: Alex had already added it by hand to beta's saved list. Batteries and cards are implied.
+    ["recording", "Recording", "", ["Camera", "Camera stand", "Audio recorder"]]
   ];
   const itemId = (id, rev, i) => "pk-" + id + (rev ? "-r" + rev : "") + "-" + i;
   return {
@@ -5615,7 +5616,8 @@ function packingRevised(p, starter) {
     const i = at === -1 ? rest.length : items.slice(0, at).filter((it) => it.group !== r.group).length;
     items = [...rest.slice(0, i), ...now, ...own, ...rest.slice(i)];
   });
-  return { ...p, rev: PACKING_STARTER.rev, groups, items, ...order ? { order } : {} };
+  if (from < 6) order = void 0;
+  return { ...p, rev: PACKING_STARTER.rev, groups, items, order };
 }
 const BOOKING_STARTER = (() => {
   const src = [
@@ -5976,6 +5978,8 @@ function packingMarks(p, showId, was, ids, starter) {
   });
   return out;
 }
+const PACKING_PEOPLE = ["view1", "view4", "view2", "view3"];
+const PACKING_TITLES = { view2: "Drums", view3: "Bass" };
 function packingGroupsFor(p, viewId) {
   const order = (p.order || {})[viewId];
   if (order) {
@@ -5985,12 +5989,11 @@ function packingGroupsFor(p, viewId) {
     };
     return p.groups.slice().sort((a, b) => at(a) - at(b));
   }
-  if (!["view1", "view2", "view3", "view4"].includes(viewId)) return p.groups;
-  const rank = (g) => g.who === viewId ? 0 : !g.who ? 1 : 2;
+  const rank = (g) => !g.who ? 9 : g.who === viewId ? -1 : PACKING_PEOPLE.indexOf(g.who);
   return p.groups.slice().sort((a, b) => rank(a) - rank(b));
 }
 function packingBlocks(groups, views) {
-  const nameOfWho = (who) => who && views && views[who] ? views[who].name : "";
+  const nameOfWho = (who) => who && views && views[who] ? PACKING_TITLES[who] || views[who].name : "";
   const blocks = [];
   groups.forEach((g) => {
     const name = nameOfWho(g.who);
