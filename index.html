@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta7";
+const APP_VERSION = "2.3.0.1-beta8";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5524,10 +5524,11 @@ const PACKING_STARTER = (() => {
     ["alex", "Alex: Keys", "", ["Keyboard", "Keyboard stand", "Pedals and cable loom", "Keyboard power cable (IEC)", "DI box", "Clip-on mic mount"], "view1", 3, ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"], "Alex"],
     ["alexguitar", "Alex: Guitar", "", ["Guitar", "Helix Floor", "Guitar cable", "Helix power cable (IEC)", "Picks", "Capo (if needed)", "Slide (if needed)"], "view1", 3],
     ["alexpower", "Alex: Power and spares", "", ["Extension cable with tri-tap (keys + guitar)", "Spare cables: quarter-inch, IEC, TRS (keyboard pedals)"], "view1", 3],
-    ["alexother", "Alex: Sax and vocals", "", ["Sax", "Sax wireless", "Vocal mic", "Cable bag"], "view1", 3],
+    ["alexother", "Alex: Sax", "", ["Neck strap", "Wireless mic transmitter", "Wireless mic receiver", "Sax body and neck", "Mouthpiece, ligature and reed", "Spare reeds", "Sax stand"], "view1", 4, ["Sax", "Sax wireless", "Vocal mic", "Cable bag"], "Alex: Sax and vocals", 3],
+    ["alexvocals", "Alex: Vocals and cables", "", ["Vocal mic", "Cable bag"], "view1", 4],
     ["breakables", "Drums: Breakables", "Goes to every show", ["Snare drum", "Cymbals", "Cymbal wing nuts", "Hi-hat clutch", "Kick pedal", "Throne", "Sticks", "Drum key", "Phone holder"], "view2", 2, ["Cymbals", "Snare", "Kick pedal", "Sticks"]],
     ["fullkit", "Drums: Full kit", "Swipe left if a kit is provided", ["Drum rug", "Shells (kick, toms, tom stands)", "Snare stand", "Hi-hat stand", "Cymbal stands", "Sandbag for the kick"], "view2", 2, ["Kick drum", "Toms", "Stands"]],
-    ["caleb", "Caleb", "", ["Bass"], "view3"],
+    ["caleb", "Caleb", "", ["Bass", "Bass amp"], "view3", 4, ["Bass"]],
     ["dan", "Dan", "", ["Guitar"], "view4"],
     ["pa", "PA", "Swipe left if the venue has one", ["Speakers", "Speaker stands", "Mixer", "PA cables"]],
     ["merch", "Merch", "", ["Merch"]],
@@ -5536,7 +5537,7 @@ const PACKING_STARTER = (() => {
   const itemId = (id, rev, i) => "pk-" + id + (rev ? "-r" + rev : "") + "-" + i;
   return {
     rev: Math.max(...src.map((s) => s[5] || 1)),
-    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was, wasName]) => ({ group: "pk-" + id, rev, added: !was, wasName, was: Object.fromEntries((was || []).map((text, i) => [itemId(id, 0, i), text])) })),
+    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was, wasName, since = was ? 1 : rev]) => ({ group: "pk-" + id, rev, since, wasName, was: Object.fromEntries((was || []).map((text, i) => [itemId(id, since > 1 ? since : 0, i), text])) })),
     groups: src.map(([id, name, note, , who]) => ({ id: "pk-" + id, name, note, ...who ? { who } : {} })),
     items: src.flatMap(([id, , , list, , rev]) => list.map((text, i) => ({ id: itemId(id, rev, i), group: "pk-" + id, text })))
   };
@@ -5548,7 +5549,7 @@ function packingRevised(p, starter) {
   PACKING_STARTER.revised.filter((r) => r.rev > from).forEach((r) => {
     const all = PACKING_STARTER.groups;
     const n = all.findIndex((g) => g.id === r.group);
-    if (r.added && !groups.some((g) => g.id === r.group)) {
+    if (r.since > from && !groups.some((g) => g.id === r.group)) {
       const at2 = (ids) => n ? ids.indexOf(all[n - 1].id) + 1 : 0;
       const i = at2(groups.map((g) => g.id));
       groups = [...groups.slice(0, i), all[n], ...groups.slice(i)];
@@ -5790,12 +5791,12 @@ function bookingSkips(list, showId, answers) {
   });
   return out;
 }
-function venueQuestion(value, list) {
+function venueQuestion(value, list, was) {
   const key = venueKey(value.venue);
   if (!key || list.some((x) => x.keys.includes(key))) return null;
-  return list.find((x) => venuesAlike(x.venue, value.venue)) || null;
+  return list.find((x) => venuesAlike(x.venue, value.venue)) || list.find((x) => x.place === was) || null;
 }
-function VenueFields({ value, list, autoFocus, onChange, onEnter }) {
+function VenueFields({ value, list, was, autoFocus, onChange, onEnter }) {
   const [typing, setTyping] = useState(false);
   const venueRef = useRef(null);
   const withRef = useRef(null);
@@ -5804,7 +5805,7 @@ function VenueFields({ value, list, autoFocus, onChange, onEnter }) {
   }, []);
   const key = venueKey(value.venue);
   const exact = list.find((x) => x.keys.includes(key));
-  const ask = venueQuestion(value, list);
+  const ask = venueQuestion(value, list, was);
   const picks = !typing || exact && venueKey(exact.venue) === key ? [] : list.filter((x) => !key || x !== ask && x.keys.some((k) => k.includes(key))).slice(0, 5);
   const rowSt = { display: "flex", alignItems: "center", gap: 12, minHeight: 44, padding: "0 14px" };
   const label = { fontFamily: "var(--body)", fontSize: 16, fontWeight: 500, color: "var(--text)", whiteSpace: "nowrap" };
@@ -8022,14 +8023,16 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
   const shownName = show.venue || show.name || "Untitled";
   const [editName, setEditName] = useState(null);
   const places = editName !== null ? venueList(shows || [], venues, show.id) : [];
+  const showWas = useRef("");
   const openName = () => {
     const v = showVenue(show, venues);
+    showWas.current = v.place;
     setEditName({ venue: v.venue, with: v.with, place: v.place === venueKey(v.venue) ? "" : v.place });
   };
   const commitName = (v) => {
     if (!v) return;
     if (v.venue.trim() && onRename) onRename(v);
-    const asked = v.venue.trim() && venueQuestion(v, places) && !v.place;
+    const asked = v.venue.trim() && venueQuestion(v, places, showWas.current) && !v.place;
     setEditName(asked ? v : null);
   };
   const holdOff = () => clearTimeout(holdT.current);
@@ -8217,6 +8220,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
       {
         value: editName,
         list: places,
+        was: showWas.current,
         autoFocus: true,
         onEnter: () => commitName(editName),
         onChange: (v) => {
