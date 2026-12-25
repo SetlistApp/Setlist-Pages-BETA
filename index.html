@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta8";
+const APP_VERSION = "2.3.0.1-beta9";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5629,6 +5629,14 @@ function venueKey(text) {
   if (words.length > 1 && words[0] === "the") words.shift();
   return words.join("");
 }
+const VENUE_SPELLING = { beumonts: "Beaumont's" };
+function venuePlaceKey(place) {
+  return VENUE_SPELLING[place] ? venueKey(VENUE_SPELLING[place]) : place;
+}
+const VENUE_FACTS = {
+  beaumonts: { date: "2026-12-12", answers: { "bk-sound-0": "Yes", "bk-sound-2": "Yes", "bk-backline-0": "No", "bk-backline-3": "No" } },
+  roxy: { date: "2026-08-29", answers: { "bk-sound-0": "Yes", "bk-sound-2": "Yes", "bk-backline-0": "No", "bk-backline-3": "No" } }
+};
 function splitShowName(name) {
   const text = String(name || "").trim();
   const m = /^(.+?)\s+(?:with\s+|w\/\s*|w\s+)(\S[\s\S]*)$/i.exec(text);
@@ -5641,7 +5649,7 @@ function showNameFrom(venue, withText) {
 function showVenue(show, venues) {
   const name = show.venue || show.name || "";
   const saved = (venues && venues.shows || {})[show.id];
-  if (saved && saved.name === name) return { venue: saved.venue, with: saved.with || "", place: saved.place || venueKey(saved.venue) };
+  if (saved && saved.name === name) return { venue: saved.venue, with: saved.with || "", place: venuePlaceKey(saved.place || venueKey(saved.venue)) };
   const parts = splitShowName(name);
   return { ...parts, place: placeOfVenue(parts.venue, venues) };
 }
@@ -5649,7 +5657,7 @@ function placeOfVenue(venue, venues) {
   const key = venueKey(venue);
   const saved = Object.values(venues && venues.shows || {}).filter((x) => x && venueKey(x.venue) === key && x.place);
   saved.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
-  return saved.length ? saved[0].place : key;
+  return venuePlaceKey(saved.length ? saved[0].place : key);
 }
 function venuesWith(venues, showId, { venue, with: withText, place, name, date }) {
   const all = venues && venues.shows || {};
@@ -5662,15 +5670,18 @@ function showPlaces(shows, venues) {
   const gone = Object.entries(venues && venues.shows || {}).filter(([id, x]) => x && !have.has(id));
   return [
     ...shows.map((s) => ({ id: s.id, date: String(s.date || "").slice(0, 10), ...showVenue(s, venues) })),
-    ...gone.map(([id, x]) => ({ id, date: String(x.date || "").slice(0, 10), venue: x.venue, with: x.with || "", place: x.place || venueKey(x.venue) }))
+    ...gone.map(([id, x]) => ({ id, date: String(x.date || "").slice(0, 10), venue: x.venue, with: x.with || "", place: venuePlaceKey(x.place || venueKey(x.venue)) }))
   ].filter((x) => x.place);
 }
 function venueList(shows, venues, exceptId) {
   const out = [];
   showPlaces(shows, venues).filter((x) => x.id !== exceptId).sort((a, b) => b.date.localeCompare(a.date)).forEach((x) => {
-    const at = out.find((o) => o.place === x.place);
-    if (!at) out.push({ place: x.place, venue: x.venue, keys: [venueKey(x.venue)] });
-    else if (!at.keys.includes(venueKey(x.venue))) at.keys.push(venueKey(x.venue));
+    const venue = VENUE_SPELLING[venueKey(x.venue)] || x.venue;
+    let at = out.find((o) => o.place === x.place);
+    if (!at) out.push(at = { place: x.place, venue, keys: [] });
+    [venueKey(venue), venueKey(x.venue)].forEach((k) => {
+      if (!at.keys.includes(k)) at.keys.push(k);
+    });
   });
   return out;
 }
@@ -5701,7 +5712,7 @@ function earlierShowsHere(show, shows, venues) {
   const date = String(show.date || "").slice(0, 10);
   return showPlaces(shows, venues).filter((x) => x.id !== show.id && x.place === place && x.date && (!date || x.date < date)).sort((a, b) => a.date.localeCompare(b.date));
 }
-function bookingAnswers(booking, show, earlier, times) {
+function bookingAnswers(booking, show, earlier, times, facts) {
   const list = packingWithList(booking, BOOKING_STARTER);
   const said = (id) => (list.answers || {})[id] || {};
   const mine = said(show.id), checks = (list.checks || {})[show.id] || {};
@@ -5738,6 +5749,7 @@ function bookingAnswers(booking, show, earlier, times) {
         return;
       }
     }
+    if (facts && facts.answers[it.id]) out[it.id] = { text: facts.answers[it.id], from: "last", date: facts.date };
   });
   return out;
 }
@@ -5769,7 +5781,9 @@ function venueNotNeeded(packing, earlier) {
 }
 function showVenueMemory(show, shows, venues, booking, packing, times) {
   const earlier = earlierShowsHere(show, shows, venues);
-  const answers = bookingAnswers(booking, show, earlier, times);
+  const known = VENUE_FACTS[showVenue(show, venues).place];
+  const day = String(show.date || "").slice(0, 10);
+  const answers = bookingAnswers(booking, show, earlier, times, known && (!day || day > known.date) ? known : null);
   const notNeeded = {};
   const before = venueNotNeeded(packing, earlier);
   packingWithList(packing).items.forEach((it) => {
@@ -5798,6 +5812,8 @@ function venueQuestion(value, list, was) {
 }
 function VenueFields({ value, list, was, autoFocus, onChange, onEnter }) {
   const [typing, setTyping] = useState(false);
+  const blurT = useRef(0);
+  useEffect(() => () => clearTimeout(blurT.current), []);
   const venueRef = useRef(null);
   const withRef = useRef(null);
   useLayoutEffect(() => {
@@ -5823,8 +5839,13 @@ function VenueFields({ value, list, was, autoFocus, onChange, onEnter }) {
       autoCorrect: "off",
       spellCheck: false,
       autoComplete: "off",
-      onFocus: () => setTyping(true),
-      onBlur: () => setTyping(false),
+      onFocus: () => {
+        clearTimeout(blurT.current);
+        setTyping(true);
+      },
+      onBlur: () => {
+        blurT.current = setTimeout(() => setTyping(false), 300);
+      },
       onChange: (e) => onChange({ ...value, venue: e.target.value, place: "" }),
       onKeyDown: (e) => {
         if (e.key === "Enter") {
