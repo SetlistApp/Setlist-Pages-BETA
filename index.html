@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta2";
+const APP_VERSION = "2.3.0.1-beta3";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5956,7 +5956,7 @@ async function readStagePlotPdf(file) {
     doc.destroy();
   }
 }
-function ZoomPages({ pages, onZoom }) {
+function ZoomPages({ pages, start, onZoom }) {
   const boxRef = useRef(null);
   const innerRef = useRef(null);
   const zoom = useRef(1);
@@ -5975,10 +5975,12 @@ function ZoomPages({ pages, onZoom }) {
   }
   useEffect(() => {
     const box = boxRef.current;
+    const first = innerRef.current.children[start || 0];
+    if (first) box.scrollTop += first.getBoundingClientRect().top - box.getBoundingClientRect().top;
     let pinch = null;
     const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
     const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) || 1;
-    const start = (e) => {
+    const down = (e) => {
       if (e.touches.length === 2) {
         e.stopPropagation();
         pinch = { d: dist(e.touches), z: zoom.current };
@@ -5992,12 +5994,12 @@ function ZoomPages({ pages, onZoom }) {
     const end = (e) => {
       if (e.touches.length < 2) pinch = null;
     };
-    box.addEventListener("touchstart", start, { passive: true });
+    box.addEventListener("touchstart", down, { passive: true });
     box.addEventListener("touchmove", move, { passive: false });
     box.addEventListener("touchend", end);
     box.addEventListener("touchcancel", end);
     return () => {
-      box.removeEventListener("touchstart", start);
+      box.removeEventListener("touchstart", down);
       box.removeEventListener("touchmove", move);
       box.removeEventListener("touchend", end);
       box.removeEventListener("touchcancel", end);
@@ -6027,11 +6029,9 @@ function StagePlotScreen({ plot, who, onChange, onNotice, onClose }) {
   const [showPast, setShowPast] = useState(false);
   const old = pastId && pastId !== currentId;
   const fileId = old ? pastId : currentId;
-  const [zoomed, setZoomed] = useState(false);
-  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
-  const swipeStart = (e) => {
-    if (!zoomed && !(e.touches && e.touches.length > 1)) handleSwipeStart(e);
-  };
+  const sheet = useSheetDrag(onClose);
+  const swipe = useSwipeBackPopup(onClose);
+  const [openPage, setOpenPage] = useState(null);
   const [file, setFile] = useState(null);
   const [failed, setFailed] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -6056,10 +6056,8 @@ function StagePlotScreen({ plot, who, onChange, onNotice, onClose }) {
     loadStagePlotFile(fileId).then(
       (f) => {
         if (live) {
-          if (f) {
-            setFile(f);
-            setZoomed(false);
-          } else setFailed("gone");
+          if (f) setFile(f);
+          else setFailed("gone");
         }
       },
       (e) => {
@@ -6110,32 +6108,41 @@ function StagePlotScreen({ plot, who, onChange, onNotice, onClose }) {
   function share() {
     sharePdfFile(new Blob([base64ToBytes(shown.pdf)], { type: "application/pdf" }), "Bellafaire Brothers stage plot + input list.pdf", "Stage plot + input list", onNotice);
   }
+  const pickPdf = () => pickRef.current.click();
+  return /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.modalBackdrop, onClick: onClose, onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { ...sheet.on, style: sheet.card({ ...styles.modalCard, ...swipe.card }), onClick: (e) => e.stopPropagation(), "data-stage-plot": "" }, /* @__PURE__ */ h("div", { style: styles.modalTitle }, "Stage plot"), /* @__PURE__ */ h("input", { ref: pickRef, type: "file", accept: "application/pdf,.pdf", onChange: pick, style: { display: "none" }, "aria-label": "Stage plot PDF" }), shown ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.printPreviewRow, "data-print-preview": "" }, shown.pages.map((p, i) => /* @__PURE__ */ h("img", { key: shown.id + i, src: "data:image/jpeg;base64," + p.jpg, alt: "Page " + (i + 1), draggable: false, role: "button", onClick: () => setOpenPage(i), style: { ...styles.printPreviewPage, ...shown.pages.length === 1 ? { width: "70%", margin: "0 auto" } : {}, aspectRatio: p.w + " / " + p.h, cursor: "pointer" } }))), /* @__PURE__ */ h("div", { style: styles.printPreviewNote }, (shown.pages.length === 1 ? "1 page" : shown.pages.length + " pages") + " \xB7 tap a page to open it"), /* @__PURE__ */ h("div", { style: { ...styles.packNote, marginTop: 8 }, "data-plot-info": "" }, (old ? "Past version: " : "") + stagePlotVersionName(shown) + " \xB7 " + stagePlotWhen(shown)), /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%", marginTop: 16 }, onClick: share, "data-share-plot": "" }, "Share / Print / Save PDF"), old ? /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: makeCurrent }, "Make this the current one") : /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, disabled: busy, onClick: pickPdf }, busy ? "Saving\u2026" : "Replace PDF")) : fileId === void 0 ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "The stage plot shows once the app has been online.") : fileId && !failed ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Loading the stage plot\u2026") : fileId && failed === "offline" ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Couldn't load the stage plot. Check your signal.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "10px auto 0", minHeight: 44 }, onClick: () => setTries((n) => n + 1) }, "Try again"), old && /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "4px auto 0", minHeight: 44 }, onClick: () => setPastId(null) }, "Back to the current one")) : /* @__PURE__ */ h("div", { style: { ...styles.todoScreenEmpty, lineHeight: 1.45, paddingBottom: 6 } }, "Add your stage plot and input list as one PDF. The whole band can then open, send or print it.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%", margin: "18px 0", opacity: busy ? 0.5 : 1 }, disabled: busy, onClick: pickPdf }, busy ? "Saving\u2026" : "Add PDF"), "From Google Docs on your phone: \u22EF, Share & export, Send a copy, PDF, then Save to Files."), versions.length > 1 && /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalCancel, width: "100%", marginTop: 8, color: "var(--text)" }, onClick: () => setShowPast(true) }, "Past versions"), /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalCancel, width: "100%", marginTop: 8 }, onClick: onClose }, "Close"))), showPast && /* @__PURE__ */ h(StagePlotVersions, { versions, currentId, shownId: fileId, onPick: (id) => {
+    setPastId(id === currentId ? null : id);
+    setShowPast(false);
+  }, onClose: () => setShowPast(false) }), shown && openPage !== null && /* @__PURE__ */ h(StagePlotPages, { pages: shown.pages, start: openPage, onClose: () => setOpenPage(null) }), /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
+    const u = undo;
+    setUndo(null);
+    u.run();
+  }, onDone: () => setUndo(null) }));
+}
+function StagePlotPages({ pages, start, onClose }) {
+  const [zoomed, setZoomed] = useState(false);
+  const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
+  const swipeStart = (e) => {
+    if (!zoomed && !(e.touches && e.touches.length > 1)) handleSwipeStart(e);
+  };
   return /* @__PURE__ */ h(
     "div",
     {
       style: {
         ...styles.todoScreenOverlay,
+        position: "fixed",
+        zIndex: 60,
+        // over the sheet it opened from
         touchAction: "pan-x pan-y",
         transform: `translateX(${swipeX}px)`,
         transition: swiping ? "none" : "transform 0.25s ease",
         boxShadow: swipeX > 0 ? "-8px 0 24px rgba(0,0,0,0.35)" : "none"
       },
-      onTouchStart: showPast ? void 0 : swipeStart,
-      onPointerDown: showPast ? void 0 : swipeStart,
-      "data-stage-plot": ""
+      onTouchStart: swipeStart,
+      onPointerDown: swipeStart,
+      "data-plot-full": ""
     },
-    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Stage Plot")),
-    /* @__PURE__ */ h("input", { ref: pickRef, type: "file", accept: "application/pdf,.pdf", onChange: pick, style: { display: "none" }, "aria-label": "Stage plot PDF" }),
-    shown ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h(ZoomPages, { key: shown.id, pages: shown.pages, onZoom: setZoomed }), /* @__PURE__ */ h("div", { style: styles.plotFoot }, /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%" }, onClick: share, "data-share-plot": "" }, "Share / Print PDF"), /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 10 }, "data-plot-info": "" }, (old ? "Past version: " : "") + stagePlotVersionName(shown) + " \xB7 " + stagePlotWhen(shown)), /* @__PURE__ */ h("div", { style: styles.plotFootRow }, versions.length > 1 ? /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, onClick: () => setShowPast(true) }, "Past versions") : /* @__PURE__ */ h("span", null), old ? /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, onClick: makeCurrent }, "Make current") : /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, minHeight: 44 }, disabled: busy, onClick: () => pickRef.current.click() }, busy ? "Saving\u2026" : "Replace PDF")))) : /* @__PURE__ */ h("div", { style: styles.todoScreenBody }, fileId === void 0 ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "The stage plot shows once the app has been online.") : fileId && !failed ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Loading the stage plot\u2026") : fileId && failed === "offline" ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "Couldn't load the stage plot. Check your signal.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "10px auto 0", minHeight: 44 }, onClick: () => setTries((n) => n + 1) }, "Try again"), old && /* @__PURE__ */ h("button", { type: "button", style: { ...styles.packTextBtn, margin: "4px auto 0", minHeight: 44 }, onClick: () => setPastId(null) }, "Back to the current one")) : /* @__PURE__ */ h("div", { style: { ...styles.todoScreenEmpty, lineHeight: 1.45 } }, "Add your stage plot and input list as one PDF. The whole band can then open, send or print it.", /* @__PURE__ */ h("button", { type: "button", style: { ...styles.modalConfirm, width: "100%", margin: "18px 0", opacity: busy ? 0.5 : 1 }, disabled: busy, onClick: () => pickRef.current.click() }, busy ? "Saving\u2026" : "Add PDF"), "From Google Docs on your phone: \u22EF, Share & export, Send a copy, PDF, then Save to Files.")),
-    showPast && /* @__PURE__ */ h(StagePlotVersions, { versions, currentId, shownId: fileId, onPick: (id) => {
-      setPastId(id === currentId ? null : id);
-      setShowPast(false);
-    }, onClose: () => setShowPast(false) }),
-    /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
-      const u = undo;
-      setUndo(null);
-      u.run();
-    }, onDone: () => setUndo(null) })
+    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Back" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Stage Plot")),
+    /* @__PURE__ */ h(ZoomPages, { pages, start, onZoom: setZoomed })
   );
 }
 function SettingsPage({ title, onBack, children, data }) {
@@ -13186,8 +13193,6 @@ const rawStyles = {
   packOnly: { fontFamily: "var(--body)", fontSize: 13, color: "var(--gold)", flexShrink: 0 },
   plotBox: { flex: 1, minHeight: 0, overflow: "auto", overscrollBehavior: "contain", padding: 0 },
   plotPage: { display: "block", width: "100%", background: "#fff", cursor: "zoom-in" },
-  plotFoot: { flexShrink: 0, padding: "12px 14px calc(4px + env(safe-area-inset-bottom))", borderTop: "1px solid var(--line)", background: "var(--bg)" },
-  plotFootRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 },
   packTextBtn: { display: "flex", alignItems: "center", gap: 6, background: "none", border: "none", padding: "4px 0", color: "var(--gold)", fontFamily: "var(--display)", fontWeight: 600, fontSize: 15, flexShrink: 0, cursor: "pointer" },
   remRow: { position: "relative", overflow: "hidden" },
   remInner: { position: "relative", zIndex: 1, display: "flex", alignItems: "flex-start", gap: 12, padding: "10px 2px 0", background: "var(--bg)", touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" },
