@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta3";
+const APP_VERSION = "2.3.0.1-beta4";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -1401,6 +1401,8 @@ async function loadAllDataFromSupabase() {
     // The band's packing list and each show's ticks (see PackingScreen). {} = none saved yet;
     // a copy cached by an older version has no `packing` at all, and the page waits for a real load.
     packing: configMap.packing && typeof configMap.packing === "object" && !Array.isArray(configMap.packing) ? configMap.packing : {},
+    // The booking checklist and each show's checks and answers (see BOOKING_STARTER), loaded like the packing list.
+    booking: configMap.booking && typeof configMap.booking === "object" && !Array.isArray(configMap.booking) ? configMap.booking : {},
     // { file, files } = the band's stage plot and its past versions, {} = none yet (see StagePlotScreen).
     stagePlot: configMap.stagePlot && typeof configMap.stagePlot === "object" ? configMap.stagePlot : {},
     sectionOrder,
@@ -2535,7 +2537,7 @@ function useGeneralTodos(env) {
   }
   return { lists, listsRef, available, applyServer, update, flush, hasPending, retryAll };
 }
-const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes", recordingLengths: "recordingLengths", packing: "packing", stagePlot: "stagePlot" };
+const SHARED_CONFIG_FIELDS = { views: "views", sectionDefs: "sectionDefs", tags: "tags", originalsOrder: "originalsOrder", defaultAutoMoved: "defaultAutoMoved", showTimes: "showTimes", recordingLengths: "recordingLengths", packing: "packing", booking: "booking", stagePlot: "stagePlot" };
 function sharedKeyParts(key) {
   const i = key.indexOf(":");
   return { kind: key.slice(0, i), id: key.slice(i + 1) };
@@ -2771,6 +2773,8 @@ function App() {
   const [showTodoScreen, setShowTodoScreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPacking, setShowPacking] = useState(false);
+  const [booking, setBooking] = useState(void 0);
+  const [showBooking, setShowBooking] = useState(false);
   const [stagePlot, setStagePlot] = useState(void 0);
   const [showStagePlot, setShowStagePlot] = useState(false);
   const stagePlotId = stagePlot && (stagePlot.file || "");
@@ -3221,12 +3225,13 @@ function App() {
         else if (id === "showTimes") setShowTimes(written || {});
         else if (id === "recordingLengths") setRecordingLengths(written || {});
         else if (id === "packing") setPacking(written || {});
+        else if (id === "booking") setBooking(written || {});
         else if (id === "stagePlot") setStagePlot(written || {});
       }
     }
   });
   const sharedVals = useRef({});
-  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes, recordingLengths, packing, stagePlot };
+  sharedVals.current = { views, sectionDefs, tags: knownTags, originalsOrder, defaultAutoMoved, showTimes, recordingLengths, packing, booking, stagePlot };
   function changeShared(key, fn) {
     const prev = sharedVals.current[key];
     const next = fn(prev);
@@ -3240,6 +3245,7 @@ function App() {
     else if (key === "showTimes") setShowTimes(next || {});
     else if (key === "recordingLengths") setRecordingLengths(next || {});
     else if (key === "packing") setPacking(next || {});
+    else if (key === "booking") setBooking(next || {});
     else if (key === "stagePlot") setStagePlot(next || {});
     if (!loaded) return;
     shared.update("config:" + key, next, { base: prev === void 0 ? null : prev });
@@ -3615,6 +3621,7 @@ function App() {
         setShowTimes(data.showTimes || {});
         setRecordingLengths(data.recordingLengths || {});
         setPacking(data.packing);
+        setBooking(data.booking);
         setStagePlot(data.stagePlot);
         purgeOldDeletedShows(data.deletedSetlists);
         if (!data.offline) setServerLoaded(true);
@@ -3764,6 +3771,7 @@ function App() {
       setShowTimes(data.showTimes || {});
       setRecordingLengths(data.recordingLengths || {});
       setPacking(data.packing);
+      setBooking(data.booking);
       setStagePlot(data.stagePlot);
       setDefaultSetlistId((prevDefaultId) => {
         if (nextDefaultId && nextDefaultId !== prevDefaultId) {
@@ -4980,6 +4988,7 @@ function App() {
       openTodoCount,
       onOpenTodoScreen: currentPersonField ? () => setShowTodoScreen(true) : null,
       onOpenPacking: () => setShowPacking(true),
+      onOpenBooking: () => setShowBooking(true),
       onOpenStagePlot: () => setShowStagePlot(true),
       canUndo: undoLen > 0,
       canRedo: redoLen > 0,
@@ -5060,6 +5069,17 @@ function App() {
       views,
       onChange: (fn) => changeShared("packing", fn),
       onClose: () => setShowPacking(false)
+    }
+  ), showBooking && /* @__PURE__ */ h(
+    PackingScreen,
+    {
+      kind: "booking",
+      packing: booking,
+      show: activeSetlist,
+      viewId: activeViewId,
+      views,
+      onChange: (fn) => changeShared("booking", fn),
+      onClose: () => setShowBooking(false)
     }
   ), showStagePlot && /* @__PURE__ */ h(
     StagePlotScreen,
@@ -5450,7 +5470,7 @@ function SearchStatus({ saveState, syncStatus, lastError, typing }) {
 function TopBar({ isBeta, openTodoCount, onOpenSidebar, query, onQuery, searchInputRef, saveState, syncStatus, lastSaveError, right }) {
   return /* @__PURE__ */ h("div", { style: styles.topBar }, /* @__PURE__ */ h("button", { onClick: onOpenSidebar, style: styles.burgerBtn, "aria-label": "Menu" }, /* @__PURE__ */ h(Icon, { name: "menu", size: 22, color: isBeta ? "var(--gold)" : "var(--text)" }), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.burgerDot })), /* @__PURE__ */ h("div", { style: styles.searchField }, /* @__PURE__ */ h(Icon, { name: "search", size: 17, color: "var(--dim)", style: { flexShrink: 0 } }), /* @__PURE__ */ h("input", { ref: searchInputRef, "data-native-undo": "", value: query, onChange: (e) => onQuery(e.target.value), placeholder: "Search", style: styles.searchInput }), /* @__PURE__ */ h(SearchStatus, { saveState, syncStatus, lastError: lastSaveError, typing: !!query }), query && /* @__PURE__ */ h("button", { onClick: () => onQuery(""), style: styles.clearBtn, "aria-label": "Clear search" }, /* @__PURE__ */ h(Icon, { name: "x", size: 15, color: "var(--dim)" }))), right);
 }
-function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, onOpenPacking, onOpenStagePlot, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
+function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, onOpenTodoScreen, onOpenPacking, onOpenBooking, onOpenStagePlot, canUndo, canRedo, onUndo, onRedo, onOpenRecentEdits, deletedCount, onOpenRecentlyDeleted, driveNeedsAttentionCount, onOpenDriveReview, onCopySetlist, onRefresh, refreshing, manualRefreshing, onOpenZoom, onOpenSettings }) {
   const act = (fn) => () => {
     onClose();
     fn();
@@ -5464,7 +5484,7 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
       "aria-label": "Viewing as"
     },
     VIEW_IDS.map((vid) => views[vid] ? /* @__PURE__ */ h("option", { key: vid, value: vid }, views[vid].name) : null)
-  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), onOpenPacking && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenPacking) }, /* @__PURE__ */ h(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Packing list")), onOpenStagePlot && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenStagePlot) }, /* @__PURE__ */ h(Icon, { name: "stage", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Stage plot")), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
+  )), onOpenTodoScreen && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenTodoScreen) }, /* @__PURE__ */ h(Icon, { name: "listCheck", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "My To-Dos"), openTodoCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, openTodoCount)), onOpenPacking && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenPacking) }, /* @__PURE__ */ h(Icon, { name: "clipboard", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Packing list")), onOpenBooking && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenBooking) }, /* @__PURE__ */ h(Icon, { name: "list", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Booking checklist")), onOpenStagePlot && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenStagePlot) }, /* @__PURE__ */ h(Icon, { name: "stage", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Stage plot")), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canUndo ? 1 : 0.35 }, disabled: !canUndo, onClick: act(onUndo) }, /* @__PURE__ */ h(Icon, { name: "undo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Undo")), /* @__PURE__ */ h("button", { style: { ...styles.sidebarItem, opacity: canRedo ? 1 : 0.35 }, disabled: !canRedo, onClick: act(onRedo) }, /* @__PURE__ */ h(Icon, { name: "redo", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Redo")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentEdits) }, /* @__PURE__ */ h(Icon, { name: "clock", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Recent edits")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenRecentlyDeleted) }, /* @__PURE__ */ h(Icon, { name: "trash", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Recently deleted"), deletedCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarCount }, deletedCount)), /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenDriveReview) }, /* @__PURE__ */ h(Icon, { name: "link", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Drive links"), driveNeedsAttentionCount > 0 && /* @__PURE__ */ h("span", { style: styles.sidebarBadge }, driveNeedsAttentionCount)), onCopySetlist && /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onCopySetlist) }, /* @__PURE__ */ h(Icon, { name: "share", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Share setlist")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onRefresh), disabled: refreshing }, /* @__PURE__ */ h(Icon, { name: "refresh", size: 18, color: "var(--dim)", className: manualRefreshing ? "spin" : "" }), /* @__PURE__ */ h("span", null, "Refresh")), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenZoom) }, /* @__PURE__ */ h(Icon, { name: "zoomIn", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Zoom")), onOpenSettings && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.sidebarSep }), /* @__PURE__ */ h("button", { style: styles.sidebarItem, onClick: act(onOpenSettings) }, /* @__PURE__ */ h(Icon, { name: "gear", size: 18, color: "var(--dim)" }), /* @__PURE__ */ h("span", null, "Settings"))), /* @__PURE__ */ h("div", { style: styles.sidebarVersion }, "v", APP_VERSION))));
 }
 const PACKING_STARTER = (() => {
   const src = [
@@ -5482,12 +5502,27 @@ const PACKING_STARTER = (() => {
     items: src.flatMap(([id, , , list]) => list.map((text, i) => ({ id: "pk-" + id + "-" + i, group: "pk-" + id, text })))
   };
 })();
-function packingWithList(p) {
-  return p && Array.isArray(p.groups) && Array.isArray(p.items) ? p : { ...PACKING_STARTER, checks: {}, ...p || {}, groups: PACKING_STARTER.groups, items: PACKING_STARTER.items };
+const BOOKING_STARTER = (() => {
+  const src = [
+    ["booking", "Booking", ["Venue name and location?", "Show date?", "Booking / promoter contact?", "Day-of-show contact and phone, if different?"]],
+    ["payment", "Payment", ["Guaranteed pay?", "Door cover split or percentage of bar sales?", "When are we paid? (Same night, a few days later)", "How are we paid? (Cash, check, Venmo)", "Guest list / comps? (If ticketed or cover charge)", "Food / drinks included?", "If tickets, any minimum sold?"]],
+    ["schedule", "Schedule", ["Load-in time?", "Soundcheck or line check? What time?", "Set time and length? (Break length, if any)"]],
+    ["sound", "Sound / Tech", ["House PA system provided?", "If there's a PA, what's in it? (How many floor monitors, etc.)", "House sound engineer provided?", "Mics / mic stands / DIs / cables provided?"]],
+    ["backline", "Backline", ["House drum kit provided?", "Will other bands share a backline drum kit?", "If sharing a kit, who provides it? (Usually the headliner)"]],
+    ["logistics", "Logistics", ["Best load-in entrance?", "Parking?", "Where can empty cases go during the show?"]],
+    ["other", "Other", ["W-9 / invoice / contract / other paperwork?", "Anything else we should know?"]]
+  ];
+  return {
+    groups: src.map(([id, name]) => ({ id: "bk-" + id, name, note: "" })),
+    items: src.flatMap(([id, , list]) => list.map((text, i) => ({ id: "bk-" + id + "-" + i, group: "bk-" + id, text })))
+  };
+})();
+function packingWithList(p, starter = PACKING_STARTER) {
+  return p && Array.isArray(p.groups) && Array.isArray(p.items) ? p : { ...starter, checks: {}, ...p || {}, groups: starter.groups, items: starter.items };
 }
-function packingTicked(p, showId, ids, on, field) {
+function packingTicked(p, showId, ids, on, field, starter) {
   const f = field || "checks";
-  const cur = packingWithList(p);
+  const cur = packingWithList(p, starter);
   const mine = { ...(cur[f] || {})[showId] || {} };
   ids.forEach((id) => {
     if (on) mine[id] = true;
@@ -5592,7 +5627,9 @@ function PackRename({ value, label, inputRef, allowEmpty, onSave, onDone, style 
     }
   );
 }
-function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
+function PackingScreen({ kind, packing, show, viewId, views, onChange, onClose }) {
+  const booking = kind === "booking";
+  const starter = booking ? BOOKING_STARTER : PACKING_STARTER;
   const { swipeX, swiping, handleSwipeStart } = useSwipeToClose(onClose);
   const [mode, setMode] = useState("pack");
   const [closed, setClosed] = useState({});
@@ -5601,7 +5638,7 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
   const [undo, setUndo] = useState(null);
   const typing = useTodoTyping();
   const ready = packing !== void 0;
-  const list = packingWithList(packing);
+  const list = packingWithList(packing, starter);
   const groups = packingGroupsFor(list, viewId);
   const showId = show ? show.id : "none";
   const loadOut = mode === "out";
@@ -5610,6 +5647,7 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
   const ticks = marksOf(field);
   const packed = marksOf("packed");
   const skip = marksOf("skip");
+  const answers = booking ? marksOf("answers") : {};
   const showName = show ? show.venue || show.name || "Untitled show" : "No show selected";
   const parts = show ? showDateParts(show.date) : null;
   const mine = list.items.filter((it) => (!it.only || it.only === showId) && list.groups.some((g) => g.id === it.group));
@@ -5617,10 +5655,18 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
   const doneCount = needed.filter((it) => ticks[it.id]).length;
   const packedCount = loadOut ? 0 : needed.filter((it) => packed[it.id] && !ticks[it.id]).length;
   const leftCount = needed.length - doneCount - packedCount;
-  const started = doneCount + packedCount > 0 || !loadOut && needed.length < mine.length;
-  const totals = loadOut ? leftCount + " left \xB7 " + doneCount + " loaded" : leftCount + " to pack \xB7 " + packedCount + " packed \xB7 " + doneCount + " in the car";
-  const edit = (fn) => onChange((p) => fn(packingWithList(p)));
-  const mark = (ids, on, f) => onChange((p) => packingTicked(p, showId, ids, on, f));
+  const started = doneCount + packedCount > 0 || !loadOut && needed.length < mine.length || Object.keys(answers).length > 0;
+  const totals = booking ? doneCount + " of " + needed.length + " confirmed" : loadOut ? leftCount + " left \xB7 " + doneCount + " loaded" : leftCount + " to pack \xB7 " + packedCount + " packed \xB7 " + doneCount + " in the car";
+  const edit = (fn) => onChange((p) => fn(packingWithList(p, starter)));
+  const mark = (ids, on, f) => onChange((p) => packingTicked(p, showId, ids, on, f, starter));
+  const answer = (texts) => edit((p) => {
+    const mine2 = { ...(p.answers || {})[showId] || {} };
+    Object.keys(texts).forEach((id) => {
+      if (texts[id].trim()) mine2[id] = texts[id];
+      else delete mine2[id];
+    });
+    return { ...p, answers: { ...p.answers || {}, [showId]: mine2 } };
+  });
   const offerUndo = (msg, run) => setUndo({ toast: { id: uid(), msg }, run });
   const isGroup = (id) => id.slice(0, 2) === "g:";
   const idsOf = (id) => mine.filter((it) => isGroup(id) ? it.group === id.slice(2) : it.id === id).map((it) => it.id);
@@ -5629,7 +5675,7 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
     const t = thing(id);
     return t && (t.name || t.text) || "Item";
   };
-  const packIds = (id) => idsOf(id).filter((x) => !ticks[x] && !skip[x]);
+  const packIds = (id) => booking ? [] : idsOf(id).filter((x) => !ticks[x] && !skip[x]);
   const allMarked = (ids) => ids.every((x) => packed[x]);
   function flipPacked(id) {
     const ids = packIds(id);
@@ -5661,10 +5707,15 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
   });
   function reset() {
     const was = (loadOut ? ["out"] : ["checks", "packed", "skip"]).map((f) => [f, Object.keys(marksOf(f))]);
-    const set = (on) => onChange((p) => was.reduce((cur, [f, ids]) => packingTicked(cur, showId, ids, on, f), p));
+    const set = (on) => onChange((p) => was.reduce((cur, [f, ids]) => packingTicked(cur, showId, ids, on, f, starter), p));
+    const said = answers;
     set(false);
+    if (Object.keys(said).length) answer(Object.fromEntries(Object.keys(said).map((id) => [id, ""])));
     setClosed({});
-    offerUndo(loadOut ? "Load out reset" : "Packing list reset", () => set(true));
+    offerUndo(booking ? "Booking checklist reset" : loadOut ? "Load out reset" : "Packing list reset", () => {
+      set(true);
+      if (Object.keys(said).length) answer(said);
+    });
   }
   function remove(id) {
     const gid = isGroup(id) ? id.slice(2) : null;
@@ -5703,6 +5754,7 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
       if (ids.length) out.push({ label: allMarked(ids) ? "Not packed" : "Packed", icon: "check", onClick: go(() => flipPacked(id)) });
       if (idsOf(id).length) out.push({ label: "Not needed this show", icon: "minusCircle", onClick: go(() => hide(id)) });
     }
+    if (booking && !group) out.push({ label: answers[id] ? "Edit answer" : "Add answer", icon: "pencil", onClick: go(() => typing.edit("answer:" + id)) });
     out.push({ label: "Rename", icon: "pencil", onClick: go(() => typing.edit(t.id)) });
     if (group) {
       const whoName = t.who && views && views[t.who] ? views[t.who].name : "";
@@ -5713,11 +5765,11 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
           onClick: go(() => patchGroup(t.id, { who: v }))
         }));
       }
-      out.push({ label: "Who brings it", sub: whoName || "Everyone", icon: "chevronRight", onClick: () => setMenu({ id, who: true }) });
+      if (!booking) out.push({ label: "Who brings it", sub: whoName || "Everyone", icon: "chevronRight", onClick: () => setMenu({ id, who: true }) });
       out.push({ label: t.note ? "Edit note" : "Add note", icon: "pencil", onClick: go(() => typing.edit("note:" + t.id)) });
     } else if (show) {
       out.push({
-        label: t.only ? "Bring to every show" : "Only for this show",
+        label: t.only ? booking ? "Ask for every show" : "Bring to every show" : "Only for this show",
         icon: t.only ? "list" : "clock",
         onClick: go(() => patchItem(id, (x) => {
           const { only, ...rest } = x;
@@ -5767,11 +5819,11 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
     ), naming || noting ? /* @__PURE__ */ h("div", { style: { ...styles.packHeadBtn, cursor: "default" } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, naming ? /* @__PURE__ */ h(PackRename, { label: "Group name", value: g.name, inputRef: typing.inputRef(g.id), onSave: (name) => patchGroup(g.id, { name }), onDone: () => stopTyping(g.id), style: styles.packGroupName }) : /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block" } }, g.name), noting ? /* @__PURE__ */ h(PackRename, { label: "Note", allowEmpty: true, value: g.note, inputRef: typing.inputRef("note:" + g.id), onSave: (note) => patchGroup(g.id, { note }), onDone: () => stopTyping("note:" + g.id), style: { fontSize: 16, color: "var(--dim)" } }) : g.note ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null)) : /* @__PURE__ */ h("button", { type: "button", onClick: () => setClosed((c) => ({ ...c, [closeKey]: !isClosed })), "aria-expanded": !isClosed, "aria-label": g.name + (isClosed ? ", show items" : ", hide items"), style: styles.packHeadBtn }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packGroupName, display: "block", ...state === "all" ? styles.remTextDone : {} } }, g.name), g.note && !loadOut ? /* @__PURE__ */ h("span", { style: styles.packNote }, g.note) : null), allPacked && /* @__PURE__ */ h(PackedBadge, null), items.length > 0 && /* @__PURE__ */ h("span", { style: styles.packCount }, n, "/", items.length), /* @__PURE__ */ h(Icon, { name: isClosed ? "chevronRight" : "chevronDown", size: 16, color: "var(--dim)" })))), !isClosed && items.map((it) => {
       const on = !!ticks[it.id];
       const flip = () => mark([it.id], !on, field);
-      return /* @__PURE__ */ h(PackSwipe, { key: it.id, id: it.id, packed: !!packed[it.id], onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: { ...styles.packItem, ...styles.packItemIn }, "data-pack-item": it.id }, /* @__PURE__ */ h(PackCheck, { state: on ? "all" : "none", label: it.text, onToggle: flip }), typing.editingId === it.id ? /* @__PURE__ */ h("div", { style: { ...styles.packItemBody, ...styles.packItemText } }, /* @__PURE__ */ h(PackRename, { label: "Item name", value: it.text, inputRef: typing.inputRef(it.id), onSave: (text) => patchItem(it.id, (x) => ({ ...x, text })), onDone: () => stopTyping(it.id) })) : /* @__PURE__ */ h("div", { onClick: flip, style: { ...styles.packItemBody, ...styles.packItemText, ...on ? styles.remTextDone : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, it.text), it.only && /* @__PURE__ */ h("span", { style: styles.packOnly }, "This show"), !on && !loadOut && packed[it.id] && /* @__PURE__ */ h(PackedBadge, null))));
+      return /* @__PURE__ */ h(PackSwipe, { key: it.id, id: it.id, packed: !!packed[it.id], onMenu: (id) => setMenu({ id }) }, /* @__PURE__ */ h("div", { style: { ...styles.packItem, ...styles.packItemIn }, "data-pack-item": it.id }, /* @__PURE__ */ h(PackCheck, { state: on ? "all" : "none", label: it.text, onToggle: flip }), typing.editingId === it.id ? /* @__PURE__ */ h("div", { style: { ...styles.packItemBody, ...styles.packItemText } }, /* @__PURE__ */ h(PackRename, { label: "Item name", value: it.text, inputRef: typing.inputRef(it.id), onSave: (text) => patchItem(it.id, (x) => ({ ...x, text })), onDone: () => stopTyping(it.id) })) : /* @__PURE__ */ h("div", { onClick: flip, style: { ...styles.packItemBody, ...styles.packItemText, ...on ? styles.remTextDone : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, it.text, typing.editingId === "answer:" + it.id ? /* @__PURE__ */ h("span", { style: { display: "block", marginTop: 3 }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h(PackRename, { label: "Answer", allowEmpty: true, value: answers[it.id], inputRef: typing.inputRef("answer:" + it.id), onSave: (text) => answer({ [it.id]: text }), onDone: () => stopTyping("answer:" + it.id), style: { color: "var(--gold)" } })) : answers[it.id] ? /* @__PURE__ */ h("span", { style: { ...styles.packNote, fontSize: 15, color: "var(--gold)" }, "data-answer": "" }, answers[it.id]) : null), it.only && /* @__PURE__ */ h("span", { style: styles.packOnly }, "This show"), !on && !loadOut && packed[it.id] && /* @__PURE__ */ h(PackedBadge, null))));
     }), !isClosed && !loadOut && (typing.editingId === adding ? /* @__PURE__ */ h(PackAddRow, { placeholder: "New item", canOnly: !!show, inputRef: typing.inputRef(adding), onAdd: (text, only) => add(g.id, text, only), onDone: () => stopTyping(adding) }) : /* @__PURE__ */ h("button", { type: "button", "data-dnd": "other", onClick: () => typing.edit(adding), "aria-label": "Add item to " + g.name, style: styles.packAddLine }, /* @__PURE__ */ h("span", { style: styles.packAddIcon }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" })), /* @__PURE__ */ h("span", { style: { ...styles.packItemBody, color: "var(--dim)", fontSize: 16.5 } }, "Add item"))));
   }
   const tabs = [["pack", "Pack"], ["out", "Load out"]];
-  const hint = loadOut ? "Everything you brought. Check it off as it goes back in the car." : "Swipe right when it's packed, left if it's not needed. Check it off when it's in the car.";
+  const hint = booking ? "Check it off once the venue has confirmed it. Hold a question to write down the answer. Swipe left if it doesn't apply." : loadOut ? "Everything you brought. Check it off as it goes back in the car." : "Swipe right when it's packed, left if it's not needed. Check it off when it's in the car.";
   return /* @__PURE__ */ h(
     "div",
     {
@@ -5783,10 +5835,10 @@ function PackingScreen({ packing, show, viewId, views, onChange, onClose }) {
       },
       onTouchStart: handleSwipeStart,
       onPointerDown: handleSwipeStart,
-      "data-packing-screen": ""
+      "data-packing-screen": kind || ""
     },
-    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, "Packing List")),
-    /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.todoScreenBody }, !ready ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, "The packing list shows once the app has been online.") : /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0" }, role: "tablist" }, tabs.map(([m, label]) => /* @__PURE__ */ h("button", { key: m, type: "button", role: "tab", "aria-selected": mode === m, onClick: () => setMode(m), style: { ...styles.utab, ...mode === m ? styles.utabActive : {} } }, label))), /* @__PURE__ */ h("div", { style: styles.packShow }, /* @__PURE__ */ h("span", { style: styles.packShowName }, showName + (parts ? " \xB7 " + parts.mo + "/" + parts.d : "")), /* @__PURE__ */ h("span", { style: styles.packCount, "data-pack-total": "" }, totals), !started && /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 2 } }, hint)), groups.map(renderGroup), !loadOut && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, showHidden ? "Hide not needed" : "Show not needed (" + hidden.length + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => mark(x.ids, false, "skip"), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", loadOut ? "Reset load out" : "Reset packing list"))),
+    /* @__PURE__ */ h("div", { style: styles.todoScreenHeader }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.todoScreenBack, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 18, color: "var(--dim)" })), /* @__PURE__ */ h("div", { style: styles.todoScreenTitle }, booking ? "Booking Checklist" : "Packing List")),
+    /* @__PURE__ */ h("div", { ref: scrollRef, style: styles.todoScreenBody }, !ready ? /* @__PURE__ */ h("div", { style: styles.todoScreenEmpty }, booking ? "The booking checklist" : "The packing list", " shows once the app has been online.") : /* @__PURE__ */ h(React.Fragment, null, !booking && /* @__PURE__ */ h("div", { style: { ...styles.utabs, margin: "12px 0 0" }, role: "tablist" }, tabs.map(([m, label]) => /* @__PURE__ */ h("button", { key: m, type: "button", role: "tab", "aria-selected": mode === m, onClick: () => setMode(m), style: { ...styles.utab, ...mode === m ? styles.utabActive : {} } }, label))), /* @__PURE__ */ h("div", { style: styles.packShow }, /* @__PURE__ */ h("span", { style: styles.packShowName }, showName + (parts ? " \xB7 " + parts.mo + "/" + parts.d : "")), /* @__PURE__ */ h("span", { style: styles.packCount, "data-pack-total": "" }, totals), !started && /* @__PURE__ */ h("span", { style: { ...styles.packNote, marginTop: 2 } }, hint)), groups.map(renderGroup), !loadOut && (typing.editingId === "addGroup" ? /* @__PURE__ */ h("div", { style: styles.packGroup }, /* @__PURE__ */ h(PackAddRow, { placeholder: "New group", inputRef: typing.inputRef("addGroup"), onAdd: (name) => edit((p) => ({ ...p, groups: [...p.groups, { id: uid(), name, note: "" }] })), onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, showHidden ? "Hide not needed" : "Show not needed (" + hidden.length + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", onClick: () => mark(x.ids, false, "skip"), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
     menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: anchorOf(menu.id), lift: true, header: nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
     /* @__PURE__ */ h(UndoToast, { toast: undo && undo.toast, onUndo: () => {
       const u = undo;
