@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta4";
+const APP_VERSION = "2.3.0.1-beta5";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5489,19 +5489,34 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
 const PACKING_STARTER = (() => {
   const src = [
     ["alex", "Alex", "", ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"], "view1"],
-    ["breakables", "Drums: Breakables", "Goes to every show", ["Cymbals", "Snare", "Kick pedal", "Sticks"], "view2"],
-    ["fullkit", "Drums: Full kit", "Swipe left if a kit is provided", ["Kick drum", "Toms", "Stands"], "view2"],
+    ["breakables", "Drums: Breakables", "Goes to every show", ["Snare drum", "Cymbals", "Cymbal wing nuts", "Hi-hat clutch", "Kick pedal", "Throne", "Sticks", "Drum key", "Phone holder"], "view2", 2, ["Cymbals", "Snare", "Kick pedal", "Sticks"]],
+    ["fullkit", "Drums: Full kit", "Swipe left if a kit is provided", ["Drum rug", "Shells (kick, toms, tom stands)", "Snare stand", "Hi-hat stand", "Cymbal stands", "Sandbag for the kick"], "view2", 2, ["Kick drum", "Toms", "Stands"]],
     ["caleb", "Caleb", "", ["Bass"], "view3"],
     ["dan", "Dan", "", ["Guitar"], "view4"],
     ["pa", "PA", "Swipe left if the venue has one", ["Speakers", "Speaker stands", "Mixer", "PA cables"]],
     ["merch", "Merch", "", ["Merch"]],
     ["recording", "Recording", "", ["Camera", "Audio recorder"]]
   ];
+  const itemId = (id, rev, i) => "pk-" + id + (rev ? "-r" + rev : "") + "-" + i;
   return {
+    rev: Math.max(...src.map((s) => s[5] || 1)),
+    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was]) => ({ group: "pk-" + id, rev, was: Object.fromEntries(was.map((text, i) => [itemId(id, 0, i), text])) })),
     groups: src.map(([id, name, note, , who]) => ({ id: "pk-" + id, name, note, ...who ? { who } : {} })),
-    items: src.flatMap(([id, , , list]) => list.map((text, i) => ({ id: "pk-" + id + "-" + i, group: "pk-" + id, text })))
+    items: src.flatMap(([id, , , list, , rev]) => list.map((text, i) => ({ id: itemId(id, rev, i), group: "pk-" + id, text })))
   };
 })();
+function packingRevised(p, starter) {
+  const from = p.rev || 1;
+  if (starter !== PACKING_STARTER || from >= PACKING_STARTER.rev) return p;
+  let items = p.items;
+  PACKING_STARTER.revised.filter((r) => r.rev > from && p.groups.some((g) => g.id === r.group)).forEach((r) => {
+    const kept = items.filter((it) => it.only || r.was[it.id] !== it.text);
+    const fresh = PACKING_STARTER.items.filter((it) => it.group === r.group && !kept.some((x) => x.id === it.id));
+    const at = kept.findIndex((it) => it.group === r.group);
+    items = at === -1 ? [...kept, ...fresh] : [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
+  });
+  return { ...p, rev: PACKING_STARTER.rev, items };
+}
 const BOOKING_STARTER = (() => {
   const src = [
     ["booking", "Booking", ["Venue name and location?", "Show date?", "Booking / promoter contact?", "Day-of-show contact and phone, if different?"]],
@@ -5518,7 +5533,7 @@ const BOOKING_STARTER = (() => {
   };
 })();
 function packingWithList(p, starter = PACKING_STARTER) {
-  return p && Array.isArray(p.groups) && Array.isArray(p.items) ? p : { ...starter, checks: {}, ...p || {}, groups: starter.groups, items: starter.items };
+  return p && Array.isArray(p.groups) && Array.isArray(p.items) ? packingRevised(p, starter) : { ...starter.rev ? { rev: starter.rev } : {}, checks: {}, ...p || {}, groups: starter.groups, items: starter.items };
 }
 function packingTicked(p, showId, ids, on, field, starter) {
   const f = field || "checks";
