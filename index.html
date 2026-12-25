@@ -1145,7 +1145,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.1-beta6";
+const APP_VERSION = "2.3.0.1-beta7";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -5520,7 +5520,11 @@ function Sidebar({ onClose, views, activeViewId, onSelectView, openTodoCount, on
 }
 const PACKING_STARTER = (() => {
   const src = [
-    ["alex", "Alex", "", ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"], "view1"],
+    ["print", "Printouts", "Goes to every show", ["Set lists", "Stage plot", "Input list"], "view1", 3],
+    ["alex", "Alex: Keys", "", ["Keyboard", "Keyboard stand", "Pedals and cable loom", "Keyboard power cable (IEC)", "DI box", "Clip-on mic mount"], "view1", 3, ["Guitar", "Helix Floor", "Keyboard", "Keyboard loom", "Sax", "Sax wireless", "Vocal mic", "Cable bag"], "Alex"],
+    ["alexguitar", "Alex: Guitar", "", ["Guitar", "Helix Floor", "Guitar cable", "Helix power cable (IEC)", "Picks", "Capo (if needed)", "Slide (if needed)"], "view1", 3],
+    ["alexpower", "Alex: Power and spares", "", ["Extension cable with tri-tap (keys + guitar)", "Spare cables: quarter-inch, IEC, TRS (keyboard pedals)"], "view1", 3],
+    ["alexother", "Alex: Sax and vocals", "", ["Sax", "Sax wireless", "Vocal mic", "Cable bag"], "view1", 3],
     ["breakables", "Drums: Breakables", "Goes to every show", ["Snare drum", "Cymbals", "Cymbal wing nuts", "Hi-hat clutch", "Kick pedal", "Throne", "Sticks", "Drum key", "Phone holder"], "view2", 2, ["Cymbals", "Snare", "Kick pedal", "Sticks"]],
     ["fullkit", "Drums: Full kit", "Swipe left if a kit is provided", ["Drum rug", "Shells (kick, toms, tom stands)", "Snare stand", "Hi-hat stand", "Cymbal stands", "Sandbag for the kick"], "view2", 2, ["Kick drum", "Toms", "Stands"]],
     ["caleb", "Caleb", "", ["Bass"], "view3"],
@@ -5532,7 +5536,7 @@ const PACKING_STARTER = (() => {
   const itemId = (id, rev, i) => "pk-" + id + (rev ? "-r" + rev : "") + "-" + i;
   return {
     rev: Math.max(...src.map((s) => s[5] || 1)),
-    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was]) => ({ group: "pk-" + id, rev, was: Object.fromEntries(was.map((text, i) => [itemId(id, 0, i), text])) })),
+    revised: src.filter((s) => s[5]).map(([id, , , , , rev, was, wasName]) => ({ group: "pk-" + id, rev, added: !was, wasName, was: Object.fromEntries((was || []).map((text, i) => [itemId(id, 0, i), text])) })),
     groups: src.map(([id, name, note, , who]) => ({ id: "pk-" + id, name, note, ...who ? { who } : {} })),
     items: src.flatMap(([id, , , list, , rev]) => list.map((text, i) => ({ id: itemId(id, rev, i), group: "pk-" + id, text })))
   };
@@ -5540,14 +5544,24 @@ const PACKING_STARTER = (() => {
 function packingRevised(p, starter) {
   const from = p.rev || 1;
   if (starter !== PACKING_STARTER || from >= PACKING_STARTER.rev) return p;
-  let items = p.items;
-  PACKING_STARTER.revised.filter((r) => r.rev > from && p.groups.some((g) => g.id === r.group)).forEach((r) => {
+  let { groups, items, order } = p;
+  PACKING_STARTER.revised.filter((r) => r.rev > from).forEach((r) => {
+    const all = PACKING_STARTER.groups;
+    const n = all.findIndex((g) => g.id === r.group);
+    if (r.added && !groups.some((g) => g.id === r.group)) {
+      const at2 = (ids) => n ? ids.indexOf(all[n - 1].id) + 1 : 0;
+      const i = at2(groups.map((g) => g.id));
+      groups = [...groups.slice(0, i), all[n], ...groups.slice(i)];
+      if (order) order = Object.fromEntries(Object.entries(order).map(([v, ids]) => [v, [...ids.slice(0, at2(ids)), r.group, ...ids.slice(at2(ids))]]));
+    }
+    if (!groups.some((g) => g.id === r.group)) return;
+    if (r.wasName) groups = groups.map((g) => g.id === r.group && g.name === r.wasName ? { ...g, name: all[n].name } : g);
     const kept = items.filter((it) => it.only || r.was[it.id] !== it.text);
     const fresh = PACKING_STARTER.items.filter((it) => it.group === r.group && !kept.some((x) => x.id === it.id));
     const at = kept.findIndex((it) => it.group === r.group);
     items = at === -1 ? [...kept, ...fresh] : [...kept.slice(0, at), ...fresh, ...kept.slice(at)];
   });
-  return { ...p, rev: PACKING_STARTER.rev, items };
+  return { ...p, rev: PACKING_STARTER.rev, groups, items, ...order ? { order } : {} };
 }
 const BOOKING_STARTER = (() => {
   const src = [
