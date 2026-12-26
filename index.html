@@ -899,8 +899,8 @@ function useArmedDelete() {
     function handlePointerDown(e) {
       if (!e.target.closest("[data-delete-armed]")) setArmedId(null);
     }
-    document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
   }, [armedId]);
   function handleDeleteClick(id, onConfirm) {
     if (armedId === id) {
@@ -1150,7 +1150,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.4-beta1";
+const APP_VERSION = "2.3.0.4-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -6489,6 +6489,12 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       setMenu(null);
       fn();
     };
+    if (menu.clear) {
+      return [
+        { label: "Yes, clear the answer", icon: "rotateCcw", danger: true, onClick: go(() => answer({ [id]: "" })) },
+        { label: "Cancel", onClick: () => setMenu(null) }
+      ];
+    }
     if (menu.off || menu.back) {
       const ids = menu.off || menu.back, off = !!menu.off;
       return [
@@ -6511,9 +6517,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       const own = answers[id] && ["show", "check"].includes(answers[id].from);
       const how = bookingKind(t);
       out.push({ label: own ? "Edit answer" : "Type an answer", icon: "pencil", onClick: go(() => typing.edit("answer:" + id)) });
-      if (own) out.push({ label: "Clear answer", icon: "rotateCcw", onClick: go(() => {
-        answer({ [id]: "" });
-      }) });
+      if (own) out.push({ label: "Clear answer", icon: "rotateCcw", danger: true, onClick: () => setMenu({ id, clear: true }) });
       out.push({ label: "Yes / No buttons", checked: how.yn, onClick: go(() => patchItem(id, (x) => ({ ...x, yn: !how.yn }))) });
       out.push({ label: "Remember for the venue", checked: !how.fresh, onClick: go(() => patchItem(id, (x) => ({ ...x, fresh: !how.fresh }))) });
     }
@@ -6563,7 +6567,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     const id = "answer:" + it.id;
     const editing = typing.editingId === id;
     const save = (pick, more) => answer({ [it.id]: pick && more.trim() ? pick + ", " + more : pick || more });
-    const pickOne = (v) => said.pick === v && !last ? answer({ [it.id]: "" }) : save(v, said.pick === v ? said.more : "");
+    const pickOne = (v) => said.pick === v && !last ? said.more ? setMenu({ id: it.id, clear: true }) : answer({ [it.id]: "" }) : save(v, said.pick === v ? said.more : "");
     const day = last ? showDateParts(a.date) : null;
     return /* @__PURE__ */ h(PackSwipe, { key: it.id, id: it.id, onMenu: (x) => setMenu({ id: x }) }, /* @__PURE__ */ h("div", { style: styles.bookRow, "data-question": it.id, "data-state": a ? a.from : "none", onClick: () => {
       if (!editing) typing.edit(id);
@@ -6693,7 +6697,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       setFolded(id, false);
       edit((p) => ({ ...p, groups: [...p.groups, { id, name, note: "" }] }));
     }, onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && !leftView && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", "data-put-back": (x.group ? "g:" : "") + x.id, onClick: () => putBack(x), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: (e) => setAskReset(e.currentTarget), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", resetLabel))),
-    menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { key: menu.off || menu.back ? "venue" : "menu", anchor: menu.back ? backOf(menu.id) : anchorOf(menu.id), lift: !menu.back && !menu.off, header: menu.off ? "Leave off: " + nameOf(menu.id) : menu.back ? "Put back: " + nameOf(menu.id) : nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
+    menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { key: menu.off || menu.back ? "venue" : "menu", anchor: menu.back ? backOf(menu.id) : anchorOf(menu.id), lift: !menu.back && !menu.off, header: menu.clear ? nameOf(menu.id) : menu.off ? "Leave off: " + nameOf(menu.id) : menu.back ? "Put back: " + nameOf(menu.id) : nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
     askReset && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-reset-ask": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: askReset, header: resetLabel + ". Are you sure?", onClose: () => setAskReset(null), items: [
       { note: booking ? "Clears everyone's answers for this show." : loadOut ? "Clears everyone's Load out checks for this show." : "Clears everyone's checks for this show and brings back what was left off." },
       { label: "Yes, reset", icon: "rotateCcw", danger: true, onClick: () => {
@@ -8218,6 +8222,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
   const [menu, setMenu] = useState(null);
   const refs = { start: useRef(null), sets: useRef(null), length: useRef(null), hold: useRef(null), when: useRef(null), slot: useRef(null), del: useRef(null), more: useRef(null) };
   refs.delete = refs.more;
+  refs.holdDelete = refs.hold;
   const hm = (m) => Math.floor(m / 60) + ":" + String(Math.round(m) % 60).padStart(2, "0");
   const clock = (m) => {
     const h2 = Math.floor(m / 60) % 24, mm = m % 60;
@@ -8411,11 +8416,11 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
     setSplit(t);
   };
   const setIdx = menu && /^set\d+$/.test(menu) ? Number(menu.slice(3)) : -1;
-  const menuItems = setIdx >= 0 ? null : menu && /^holdset\d+$/.test(menu) ? (() => {
-    const k = Number(menu.slice(7));
+  const menuItems = setIdx >= 0 ? null : menu && /^(hold|sure)set\d+$/.test(menu) ? (() => {
+    const k = Number(menu.slice(7)), sure = menu.startsWith("sure");
     return [
       { note: (counts[k] || 0) + " songs move to Set " + (k > 0 ? k : 2) },
-      { label: "Remove Set " + (k + 1), icon: "trash", danger: true, onClick: () => removeSet(k) }
+      { label: sure ? "Tap again to remove" : "Remove Set " + (k + 1), icon: "trash", danger: true, onClick: () => sure ? removeSet(k) : setMenu("sureset" + k) }
     ];
   })() : menu && /^break\d+$/.test(menu) ? (() => {
     const bi = Number(menu.slice(5)), b = brks[bi] || 0;
@@ -8518,7 +8523,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
       onDuplicate();
     } },
     { label: "Delete Show", icon: "trash", danger: true, onClick: () => setMenu("delete") }
-  ] : menu === "delete" ? [
+  ] : menu === "delete" || menu === "holdDelete" ? [
     { note: "It stays in Recently deleted for 30 days." },
     { label: "Delete Show", icon: "trash", danger: true, onClick: () => {
       setMenu(null);
@@ -8529,10 +8534,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
       setMenu(null);
       onDuplicate();
     } },
-    { label: "Delete show", icon: "trash", danger: true, onClick: () => {
-      setMenu(null);
-      onDelete();
-    } }
+    { label: "Delete show", icon: "trash", danger: true, onClick: () => setMenu("holdDelete") }
   ] : null;
   const hp = showDateParts(shownDate);
   const nameEl = (big) => /* @__PURE__ */ h(
@@ -8732,7 +8734,7 @@ function ShowInfoDemo({ show, now, isDefault, onSetDefault, onDuplicate, onDelet
         } else setBrkAt(Number(k.slice(3)), x);
       }
     }
-  )), menuItems && /* @__PURE__ */ h("div", { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h(FloatMenu, { anchor: (refs[menu] || {}).current || listRefs.current[String(menu).replace(/^hold(?=set)/, "")], items: menuItems, lift: true, onClose: () => setMenu(null) })));
+  )), menuItems && /* @__PURE__ */ h("div", { onClick: (e) => e.stopPropagation(), onPointerDown: (e) => e.stopPropagation(), onTouchStart: (e) => e.stopPropagation(), style: { position: "fixed", inset: 0, zIndex: 70 } }, /* @__PURE__ */ h(FloatMenu, { anchor: (refs[menu] || {}).current || listRefs.current[String(menu).replace(/^(hold|sure)(?=set)/, "")], items: menuItems, lift: true, onClose: () => setMenu(null) })));
 }
 function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onPick, onSetDefault, onRename, onNotes, onDate, onTimes, onSets, showTimes, venues, lengthOf, onNoLength, onEditCurrent, onNew, onDuplicate, onDelete, onClose }) {
   const sheet = useSheetDrag(onClose);
@@ -8789,6 +8791,7 @@ function SetlistSwitchSheet({ setlists, activeId, defaultId, now, canDelete, onP
 }
 function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowStyle, children }) {
   const wrapRef = useRef(null);
+  const [armed, handleDeleteClick] = useArmedDelete();
   const [drag, setDrag] = useState(null);
   const g = useRef(null);
   const base = open === "dup" ? SHOW_REVEAL_PX : open === "del" ? -SHOW_REVEAL_PX : 0;
@@ -8883,7 +8886,7 @@ function ShowSwipeRow({ id, open, canDelete, onOpen, onDuplicate, onDelete, rowS
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
   const x = drag != null ? drag : base;
-  return /* @__PURE__ */ h("div", { ref: wrapRef, style: styles.showSwipeWrap, "data-show-row": id, "data-swipe-ignore": "" }, x > 0 && /* @__PURE__ */ h("div", { style: styles.showUnderDup }, /* @__PURE__ */ h("button", { style: styles.showActionBtn, onClick: onDuplicate, "data-show-action": "dup", tabIndex: open === "dup" ? 0 : -1 }, "Duplicate")), x < 0 && /* @__PURE__ */ h("div", { style: styles.showUnderDel }, /* @__PURE__ */ h("button", { style: { ...styles.showActionBtn, color: "var(--text)" }, onClick: onDelete, "data-show-action": "del", tabIndex: open === "del" ? 0 : -1 }, "Delete")), /* @__PURE__ */ h(
+  return /* @__PURE__ */ h("div", { ref: wrapRef, style: styles.showSwipeWrap, "data-show-row": id, "data-swipe-ignore": "" }, x > 0 && /* @__PURE__ */ h("div", { style: styles.showUnderDup }, /* @__PURE__ */ h("button", { style: styles.showActionBtn, onClick: onDuplicate, "data-show-action": "dup", tabIndex: open === "dup" ? 0 : -1 }, "Duplicate")), x < 0 && /* @__PURE__ */ h("div", { style: styles.showUnderDel }, /* @__PURE__ */ h("button", { style: { ...styles.showActionBtn, color: "var(--text)" }, onClick: () => handleDeleteClick(id, onDelete), "data-show-action": "del", "data-delete-armed": armed ? "true" : void 0, tabIndex: open === "del" ? 0 : -1 }, armed ? "Tap again" : "Delete")), /* @__PURE__ */ h(
     "div",
     {
       style: {
@@ -10721,6 +10724,7 @@ function TodoRow({ it, rowRef, hold, dragging, editing, inputRef, onStartEdit, o
   const innerRef = useRef(null);
   const sw = useRef(null);
   const [open, setOpen] = useState(false);
+  const [armed, handleDeleteClick] = useArmedDelete();
   function slide(dx) {
     if (innerRef.current) innerRef.current.style.transform = dx ? "translateX(" + dx + "px)" : "";
   }
@@ -10831,7 +10835,7 @@ function TodoRow({ it, rowRef, hold, dragging, editing, inputRef, onStartEdit, o
     /* @__PURE__ */ h("button", { type: "button", "aria-label": "Details", onMouseDown: (e) => e.preventDefault(), onClick: () => {
       if (!closeSwipe()) onInfo();
     }, style: styles.remInfo }, /* @__PURE__ */ h(Icon, { name: "info", size: 20, color: "var(--gold)" }))
-  ), /* @__PURE__ */ h("button", { type: "button", onClick: onDelete, style: styles.remDelete, tabIndex: open ? 0 : -1 }, "Delete"));
+  ), /* @__PURE__ */ h("button", { type: "button", onClick: () => handleDeleteClick(it.id, onDelete), style: styles.remDelete, tabIndex: open ? 0 : -1, "data-delete-armed": armed ? "true" : void 0 }, armed ? "Tap again" : "Delete"));
 }
 function TodoSongPicker({ currentSongId, allowNone, onPick, onClose }) {
   const ctx = React.useContext(TodoContext) || {};
@@ -10856,11 +10860,12 @@ function TodoSongPicker({ currentSongId, allowNone, onPick, onClose }) {
 }
 function TodoDetailsSheet({ item, songTitle, focusNote, canMove, canRemoveSong, showOpenSong, onPatch, onPickSong, onOpenSong, onRemoveSong, onDelete, onClose }) {
   const swipe = useSwipeBackPopup(onClose);
+  const [armed, handleDeleteClick] = useArmedDelete();
   const noteRef = useRef(null);
   useEffect(() => {
     if (focusNote && noteRef.current) noteRef.current.focus();
   }, []);
-  return /* @__PURE__ */ h("div", { style: { ...styles.sheetShade, ...styles.remShadeFixed }, onClick: onClose, "data-todo-details": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { style: { ...styles.sheet, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: { ...styles.sheetHead, ...styles.remSheetHead } }, /* @__PURE__ */ h("div", { style: styles.sheetTitle }, "Details"), /* @__PURE__ */ h("button", { type: "button", onClick: onClose, style: styles.remSheetClose, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "x", size: 20, color: "var(--dim)" }))), /* @__PURE__ */ h("div", { style: styles.remBox }, /* @__PURE__ */ h("input", { value: item.text, onChange: (e) => onPatch({ text: e.target.value }), "aria-label": "To-do", style: styles.remBoxInput }), /* @__PURE__ */ h("textarea", { ref: noteRef, value: item.note || "", onChange: (e) => onPatch({ note: e.target.value }), "aria-label": "Note", rows: 3, style: styles.remBoxNote })), canMove && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.remBoxLabel }, "Song"), /* @__PURE__ */ h("div", { style: styles.remBox }, songTitle ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: onPickSong, style: styles.remBoxRow }, /* @__PURE__ */ h(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, songTitle), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" })), showOpenSong && /* @__PURE__ */ h("button", { type: "button", onClick: onOpenSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--gold)" } }, "Open song"), canRemoveSong && /* @__PURE__ */ h("button", { type: "button", onClick: onRemoveSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--dim)" } }, "Remove song")) : /* @__PURE__ */ h("button", { type: "button", onClick: onPickSong, style: { ...styles.remBoxRow, color: "var(--gold)" } }, /* @__PURE__ */ h(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Add to a song")))), /* @__PURE__ */ h("button", { type: "button", onClick: onDelete, style: styles.remBoxDelete }, "Delete to-do")));
+  return /* @__PURE__ */ h("div", { style: { ...styles.sheetShade, ...styles.remShadeFixed }, onClick: onClose, "data-todo-details": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { style: { ...styles.sheet, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: { ...styles.sheetHead, ...styles.remSheetHead } }, /* @__PURE__ */ h("div", { style: styles.sheetTitle }, "Details"), /* @__PURE__ */ h("button", { type: "button", onClick: onClose, style: styles.remSheetClose, "aria-label": "Close" }, /* @__PURE__ */ h(Icon, { name: "x", size: 20, color: "var(--dim)" }))), /* @__PURE__ */ h("div", { style: styles.remBox }, /* @__PURE__ */ h("input", { value: item.text, onChange: (e) => onPatch({ text: e.target.value }), "aria-label": "To-do", style: styles.remBoxInput }), /* @__PURE__ */ h("textarea", { ref: noteRef, value: item.note || "", onChange: (e) => onPatch({ note: e.target.value }), "aria-label": "Note", rows: 3, style: styles.remBoxNote })), canMove && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("div", { style: styles.remBoxLabel }, "Song"), /* @__PURE__ */ h("div", { style: styles.remBox }, songTitle ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: onPickSong, style: styles.remBoxRow }, /* @__PURE__ */ h(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, songTitle), /* @__PURE__ */ h(Icon, { name: "chevronRight", size: 16, color: "var(--dim)" })), showOpenSong && /* @__PURE__ */ h("button", { type: "button", onClick: onOpenSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--gold)" } }, "Open song"), canRemoveSong && /* @__PURE__ */ h("button", { type: "button", onClick: onRemoveSong, style: { ...styles.remBoxRow, ...styles.remBoxRowLine, color: "var(--dim)" } }, "Remove song")) : /* @__PURE__ */ h("button", { type: "button", onClick: onPickSong, style: { ...styles.remBoxRow, color: "var(--gold)" } }, /* @__PURE__ */ h(Icon, { name: "music", size: 16, color: "var(--gold)" }), /* @__PURE__ */ h("span", { style: { flex: 1 } }, "Add to a song")))), /* @__PURE__ */ h("button", { type: "button", onClick: () => handleDeleteClick(item.id, onDelete), style: styles.remBoxDelete, "data-delete-armed": armed ? "true" : void 0 }, armed ? "Tap again to delete" : "Delete to-do")));
 }
 function useTodoTyping(initial) {
   const [editingId, setEditingId] = useState(initial || null);
