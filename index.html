@@ -386,18 +386,18 @@ function Icon({ name, size = 18, color = "currentColor", style, className }) {
       return null;
   }
 }
-function dotColorKey(viewId) {
-  return "dotColor_" + viewId;
-}
-function songDotValue(song, viewId) {
-  if (viewId) {
-    const v = song[dotColorKey(viewId)];
-    if (v !== void 0) return v;
-  }
+function songDotValue(song) {
   return song.dotColor || null;
 }
-function getDotColor(song, viewId) {
-  return songDotValue(song, viewId) || "var(--dim)";
+function getDotColor(song) {
+  return songDotValue(song) || "var(--dim)";
+}
+function markKey(viewId) {
+  return "marked_" + viewId;
+}
+function isMarked(song, viewId) {
+  const own = song[markKey(viewId)];
+  return !!(own !== void 0 ? own : song.marked);
 }
 function sectionHasData(def, song) {
   if (def.type === "arrangementTable") {
@@ -1152,7 +1152,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.3-beta1";
+const APP_VERSION = "2.3.0.3-beta2";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -4615,10 +4615,10 @@ function App() {
   }
   function toggleMark(id) {
     const s = songsById[id];
-    if (s) updateSong(id, { marked: !s.marked });
+    if (s) updateSong(id, { [markKey(activeViewId)]: !isMarked(s, activeViewId) });
   }
   function setSongColor(id, value) {
-    updateSong(id, { [dotColorKey(activeViewId)]: value });
+    updateSong(id, { dotColor: value });
   }
   function applySetShape(sets, count, breakMin) {
     const src = Array.isArray(sets) ? sets : [];
@@ -9537,7 +9537,7 @@ function PullIndicator({ pull, refreshing }) {
   ), /* @__PURE__ */ h("span", null, refreshing ? "Refreshing\u2026" : ready ? "Let go to refresh" : "Pull to refresh"));
 }
 function SongRow({ song, viewId, num, setName, canRemove, onOpen, onHold }) {
-  const marked = !!song.marked;
+  const marked = isMarked(song, viewId);
   return /* @__PURE__ */ h(
     "div",
     {
@@ -9560,7 +9560,7 @@ function SongRow({ song, viewId, num, setName, canRemove, onOpen, onHold }) {
           onHold(song.id);
         } : void 0
       },
-      /* @__PURE__ */ h("button", { onClick: () => onOpen(song.id), style: styles.rowMain }, num != null ? /* @__PURE__ */ h("span", { style: { ...styles.songNum, ...marked ? styles.songNumMarked : {} }, "data-marked": marked ? "" : void 0 }, num) : marked ? /* @__PURE__ */ h("span", { style: styles.markBadge, "data-marked": "" }, /* @__PURE__ */ h(Icon, { name: "check", size: 12, color: "var(--bg)" })) : null, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(song, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song }))
+      /* @__PURE__ */ h("button", { onClick: () => onOpen(song.id), style: styles.rowMain }, num != null ? /* @__PURE__ */ h("span", { style: { ...styles.songNum, ...marked ? styles.songNumMarked : {} }, "data-marked": marked ? "" : void 0 }, num) : marked ? /* @__PURE__ */ h("span", { style: styles.markBadge, "data-marked": "" }, /* @__PURE__ */ h(Icon, { name: "check", size: 12, color: "var(--bg)" })) : null, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(song) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song }))
     )
   );
 }
@@ -9698,7 +9698,7 @@ function SearchResultsList({ groups, songs, viewId, onOpen, onBlank }) {
   const total = gs.reduce((n, g) => n + g.songs.length, 0);
   return /* @__PURE__ */ h("div", { style: styles.listWrap, "data-search-results": "", onClick: (e) => {
     if (onBlank && !(e.target.closest && e.target.closest("button"))) onBlank();
-  } }, /* @__PURE__ */ h("div", { style: styles.list, "data-list": "search" }, gs.map((g, gi) => g.songs.length === 0 ? null : /* @__PURE__ */ h(React.Fragment, { key: gi }, g.label && /* @__PURE__ */ h("div", { style: styles.searchGroupLabel }, g.label), g.songs.map((s) => /* @__PURE__ */ h("div", { key: s.id, style: styles.dragRow }, /* @__PURE__ */ h("button", { onClick: () => onOpen(s.id), style: styles.rowMain }, s.marked && /* @__PURE__ */ h("span", { style: styles.markBadge }, /* @__PURE__ */ h(Icon, { name: "check", size: 12, color: "var(--bg)" })), /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s })), g.onAdd && /* @__PURE__ */ h("button", { onClick: () => g.onAdd(s.id), style: styles.nisAddBtn, "aria-label": "Add " + (s.title || "song") + " to the show" }, "Add"))))), total === 0 && /* @__PURE__ */ h("div", { style: styles.emptyState }, /* @__PURE__ */ h(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ h("div", { style: { marginTop: 10 } }, "No songs match your search."))));
+  } }, /* @__PURE__ */ h("div", { style: styles.list, "data-list": "search" }, gs.map((g, gi) => g.songs.length === 0 ? null : /* @__PURE__ */ h(React.Fragment, { key: gi }, g.label && /* @__PURE__ */ h("div", { style: styles.searchGroupLabel }, g.label), g.songs.map((s) => /* @__PURE__ */ h("div", { key: s.id, style: styles.dragRow }, /* @__PURE__ */ h("button", { onClick: () => onOpen(s.id), style: styles.rowMain }, isMarked(s, viewId) && /* @__PURE__ */ h("span", { style: styles.markBadge }, /* @__PURE__ */ h(Icon, { name: "check", size: 12, color: "var(--bg)" })), /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s })), g.onAdd && /* @__PURE__ */ h("button", { onClick: () => g.onAdd(s.id), style: styles.nisAddBtn, "aria-label": "Add " + (s.title || "song") + " to the show" }, "Add"))))), total === 0 && /* @__PURE__ */ h("div", { style: styles.emptyState }, /* @__PURE__ */ h(Icon, { name: "music", size: 26, color: "var(--line)" }), /* @__PURE__ */ h("div", { style: { marginTop: 10 } }, "No songs match your search."))));
 }
 function AddSongsSheet({ setName, songs, viewId, onAdd, onCreate, onClose }) {
   const swipe = useSwipeBackPopup(onClose);
@@ -9706,7 +9706,7 @@ function AddSongsSheet({ setName, songs, viewId, onAdd, onCreate, onClose }) {
   const [list] = useState(() => songs.slice());
   return /* @__PURE__ */ h("div", { style: styles.sheetShade, onClick: onClose, "data-add-sheet": "", onTouchStart: swipe.onTouchStart, onPointerDown: swipe.onPointerDown }, /* @__PURE__ */ h("div", { style: { ...styles.sheet, ...styles.sheetTall, ...swipe.card }, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.sheetHead }, /* @__PURE__ */ h("span", { style: styles.sheetTitle }, "Add to ", setName)), /* @__PURE__ */ h("div", { style: styles.sheetScroll }, /* @__PURE__ */ h("button", { style: styles.sheetCreateRow, onClick: () => onCreate(setName) }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), list.map((s) => {
     const done = added.includes(s.id);
-    return /* @__PURE__ */ h("div", { key: s.id, style: styles.sheetSongRow }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ h(
+    return /* @__PURE__ */ h("div", { key: s.id, style: styles.sheetSongRow }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ h(
       "button",
       {
         style: { ...styles.nisAddBtn, ...done ? styles.addedBtn : {} },
@@ -10238,7 +10238,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
             }
           },
           "Remove"
-        )), s && /* @__PURE__ */ h("div", { "data-ws-under-l": "", style: styles.wsUnderL }, /* @__PURE__ */ h(Icon, { name: "check", size: 13, color: "var(--bg)" }), s.marked ? "Unmark" : "Mark"), /* @__PURE__ */ h(
+        )), s && /* @__PURE__ */ h("div", { "data-ws-under-l": "", style: styles.wsUnderL }, /* @__PURE__ */ h(Icon, { name: "check", size: 13, color: "var(--bg)" }), isMarked(s, viewId) ? "Unmark" : "Mark"), /* @__PURE__ */ h(
           "div",
           {
             "data-ws-row": "",
@@ -10249,8 +10249,8 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
               ...lifted ? { opacity: 0.3 } : null
             }
           },
-          /* @__PURE__ */ h("span", { style: { ...styles.wsNum, ...s && s.marked ? styles.wsNumMarked : null }, "data-marked": s && s.marked ? "" : void 0 }, i + 1),
-          s ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(s, viewId) } }), (() => {
+          /* @__PURE__ */ h("span", { style: { ...styles.wsNum, ...s && isMarked(s, viewId) ? styles.wsNumMarked : null }, "data-marked": s && isMarked(s, viewId) ? "" : void 0 }, i + 1),
+          s ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(s) } }), (() => {
             const info = rowDetailText(s, rowDetail);
             const infoSt = { ...styles.wsInfo, fontSize: Math.max(11 * U, Math.round(fit.fs * 0.78 * 10) / 10) };
             if (info && fit.lc >= 2) return /* @__PURE__ */ h("span", { style: styles.wsTitleStack }, /* @__PURE__ */ h("span", { "data-ws-one": fit.fs, style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: fit.fs } }, s.title || "Untitled"), /* @__PURE__ */ h("span", { style: { ...infoSt, ...styles.wsInfoLine } }, info));
@@ -10267,7 +10267,7 @@ function WholeShowGrid({ setNames, layouts, songsById, songs, viewId, topContent
         ));
       }), false));
     })
-  ), nextName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ h("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(dragSong, viewId) } }), /* @__PURE__ */ h("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : null), gapMenu && /* @__PURE__ */ h("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ h("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.sheetHead }, /* @__PURE__ */ h("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Song ", gapMenu.index + 1), /* @__PURE__ */ h("div", { style: styles.wsSheetSub }, "Empty")), /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: () => {
+  ), nextName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, right: 0, borderRadius: "9px 0 0 9px" }, onClick: () => setPage(page + 1), "aria-label": "Show " + nextName }, nextName, " \u203A"), prevName && !drag && /* @__PURE__ */ h("button", { style: { ...styles.wsEdgeTab, left: 0, borderRadius: "0 9px 9px 0" }, onClick: () => setPage(page - 1), "aria-label": "Show " + prevName }, "\u2039 ", prevName), /* @__PURE__ */ h("div", { ref: ghostRef, style: { ...styles.wsGhost, ...drag && !dragSong ? styles.wsGhostEmpty : null, display: drag ? "flex" : "none" }, "data-ws-ghost": "" }, dragSong ? /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("span", { style: { ...styles.wsDot, background: getDotColor(dragSong) } }), /* @__PURE__ */ h("span", { style: { ...styles.wsTitle, ...styles.wsTitleOne, fontSize: 15 * U } }, dragSong.title || "Untitled")) : null), gapMenu && /* @__PURE__ */ h("div", { style: styles.sheetShade, onClick: () => setGapMenu(null), "data-gap-menu": "" }, /* @__PURE__ */ h("div", { style: styles.sheet, onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ h("div", { style: styles.sheetHead }, /* @__PURE__ */ h("span", { style: styles.sheetTitle }, gapMenu.set, " \xB7 Song ", gapMenu.index + 1), /* @__PURE__ */ h("div", { style: styles.wsSheetSub }, "Empty")), /* @__PURE__ */ h("button", { style: styles.sheetItem, onClick: () => {
     const t = gapMenu;
     setGapMenu(null);
     openSearch(t);
@@ -10331,10 +10331,10 @@ function WholeShowSearchSheet({ target, layouts, setNames, songs, viewId, onPick
       spellCheck: false,
       style: styles.wsSearchInput
     }
-  )), /* @__PURE__ */ h("div", { style: styles.sheetScroll }, /* @__PURE__ */ h("button", { style: styles.sheetCreateRow, onClick: () => onCreate(target) }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), fresh.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: styles.wsPickRow, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }))), used.length > 0 && /* @__PURE__ */ h("div", { style: styles.wsGroupLabel }, "Already in this show"), used.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: { ...styles.wsPickRow, opacity: 0.42 }, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s, viewId) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ h("span", { style: styles.wsWhere }, where[s.id]))), fresh.length === 0 && used.length === 0 && /* @__PURE__ */ h("div", { style: styles.sheetEmpty }, "No songs match \u201C", q.trim(), "\u201D.")), /* @__PURE__ */ h("button", { style: styles.sheetDone, onClick: onClose }, "Done")));
+  )), /* @__PURE__ */ h("div", { style: styles.sheetScroll }, /* @__PURE__ */ h("button", { style: styles.sheetCreateRow, onClick: () => onCreate(target) }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), "Create new song"), fresh.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: styles.wsPickRow, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }))), used.length > 0 && /* @__PURE__ */ h("div", { style: styles.wsGroupLabel }, "Already in this show"), used.map((s) => /* @__PURE__ */ h("button", { key: s.id, style: { ...styles.wsPickRow, opacity: 0.42 }, onClick: () => pick(s.id), "data-ws-pick": s.id }, /* @__PURE__ */ h("span", { style: { ...styles.dot, background: getDotColor(s) } }), /* @__PURE__ */ h(SongTitleAndFeatures, { song: s }), /* @__PURE__ */ h("span", { style: styles.wsWhere }, where[s.id]))), fresh.length === 0 && used.length === 0 && /* @__PURE__ */ h("div", { style: styles.sheetEmpty }, "No songs match \u201C", q.trim(), "\u201D.")), /* @__PURE__ */ h("button", { style: styles.sheetDone, onClick: onClose }, "Done")));
 }
 function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, onColor, onToggleMark, onMoveTo, onRemove, onAddToShow, onClose }) {
-  const cur = songDotValue(song, viewId);
+  const cur = songDotValue(song);
   const go = (fn) => () => {
     onClose();
     fn();
@@ -10365,7 +10365,7 @@ function SongActionSheet({ song, viewId, inShow, currentSet, setNames, onOpen, o
         );
       }))
     },
-    { label: song.marked ? "Unmark" : "Mark", icon: "check", onClick: go(onToggleMark) }
+    { label: isMarked(song, viewId) ? "Unmark" : "Mark", icon: "check", onClick: go(onToggleMark) }
   ];
   if (inShow && currentSet && (setNames || []).length > 1) {
     setNames.filter((n) => n !== currentSet).forEach((n) => items.push({ label: "Move to " + n, icon: "shuffle", onClick: go(() => onMoveTo(n)) }));
@@ -12558,7 +12558,7 @@ function fieldLabel(field) {
   if (field === "key") return "Key";
   if (field === "dotColor") return "Status dot";
   if (/^dotColor_view\d$/.test(field)) return "Status dot";
-  if (field === "marked") return "Mark";
+  if (field === "marked" || /^marked_view\d$/.test(field)) return "Mark";
   if (field === "section") return "Set assignment";
   if (field === "tempo") return "Tempo";
   if (field === "timeSig") return "Time signature";
@@ -13341,12 +13341,12 @@ function SongDetail({
         tabSwipe.onPointerDown(e);
       }
     },
-    /* @__PURE__ */ h("div", { style: styles.detailTopBar }, /* @__PURE__ */ h("div", { style: styles.backStack }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ h("span", null, "Setlist")), /* @__PURE__ */ h(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ h("div", { style: { position: "relative", flexShrink: 0 } }, /* @__PURE__ */ h("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ h("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song, viewProfiles && viewProfiles.activeViewId) } })), showDotPicker && /* @__PURE__ */ h("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ h(
+    /* @__PURE__ */ h("div", { style: styles.detailTopBar }, /* @__PURE__ */ h("div", { style: styles.backStack }, /* @__PURE__ */ h("button", { onClick: onClose, style: styles.backBtn }, /* @__PURE__ */ h(Icon, { name: "chevronLeft", size: 19, color: "var(--text)" }), /* @__PURE__ */ h("span", null, "Setlist")), /* @__PURE__ */ h(StatusDot, { saveState, syncStatus, lastError: lastSaveError })), /* @__PURE__ */ h("div", { style: { position: "relative", flexShrink: 0 } }, /* @__PURE__ */ h("button", { onClick: () => setShowDotPicker((v) => !v), style: styles.dotBtn, "aria-label": "Change color" }, /* @__PURE__ */ h("span", { style: { ...styles.dot, width: 13, height: 13, background: getDotColor(song) } })), showDotPicker && /* @__PURE__ */ h("div", { style: styles.dotPicker }, DOT_COLORS.map((c) => /* @__PURE__ */ h(
       "button",
       {
         key: c.id,
         onClick: () => {
-          onChange(viewProfiles && viewProfiles.activeViewId ? { [dotColorKey(viewProfiles.activeViewId)]: c.value } : { dotColor: c.value });
+          onChange({ dotColor: c.value });
           setShowDotPicker(false);
         },
         style: { ...styles.dotSwatch, background: c.value || "transparent", border: c.value ? "1px solid rgba(0,0,0,0.2)" : "1px dashed var(--dim)" },
