@@ -1150,7 +1150,7 @@ function nextRetryDelay(attempt) {
   const base = Math.min(RETRY_DELAY_MS * Math.pow(2, n), RETRY_MAX_DELAY_MS);
   return base + Math.floor(Math.random() * 2e3);
 }
-const APP_VERSION = "2.3.0.3";
+const APP_VERSION = "2.3.0.4-beta1";
 var _realtimeStatus = "not configured";
 function readRecoverablePatches(raw, now) {
   try {
@@ -6284,6 +6284,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
   const [showHidden, setShowHidden] = useState(false);
   const [onlyLeft, setOnlyLeft] = useState(null);
   const [menu, setMenu] = useState(null);
+  const [askReset, setAskReset] = useState(null);
   const [undo, setUndo] = useState(null);
   const typing = useTodoTyping();
   const ready = packing !== void 0;
@@ -6653,6 +6654,7 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
     }), !isClosed && !loadOut && !leftView && !(booking && asking) && (typing.editingId === adding ? /* @__PURE__ */ h(PackAddRow, { placeholder: booking ? "New question" : "New item", canOnly: !!show, inputRef: typing.inputRef(adding), onAdd: (text, only) => add(g.id, text, only), onDone: () => stopTyping(adding) }) : /* @__PURE__ */ h("button", { type: "button", "data-dnd": "other", onClick: () => typing.edit(adding), "aria-label": "Add item to " + g.name, style: { ...styles.packAddLine, ...booking ? { paddingLeft: 0 } : {} } }, /* @__PURE__ */ h("span", { style: styles.packAddIcon }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--dim)" })), /* @__PURE__ */ h("span", { style: { ...styles.packItemBody, color: "var(--dim)", fontSize: 16.5 } }, booking ? "Add question" : "Add item"))));
   }
   const tabs = [["pack", "Pack"], ["out", "Load out"]];
+  const resetLabel = booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list";
   const venueNotes = loadOut || !Object.keys(byVenue).length ? [] : [["booking", "Provided, so left off: "], ["venue", "Never needed at " + memory.venue + ": "]].map(([why, text]) => {
     const names = hidden.filter((x) => !x.inside && x.ids.every((id) => byVenue[id] === why)).map((x) => x.group && x.ids.length === 1 ? nameOf(x.ids[0]) : x.group ? x.name.replace(/: (.)/, (_, c) => " " + c.toLowerCase()) : x.name);
     return names.length ? text + names.join(", ") : "";
@@ -6690,9 +6692,17 @@ function PackingScreen({ kind, packing, show, viewId, views, memory, onChange, o
       const id = uid();
       setFolded(id, false);
       edit((p) => ({ ...p, groups: [...p.groups, { id, name, note: "" }] }));
-    }, onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && !leftView && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", "data-put-back": (x.group ? "g:" : "") + x.id, onClick: () => putBack(x), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: reset, style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", booking ? "Reset booking checklist" : loadOut ? "Reset load out" : "Reset packing list"))),
+    }, onDone: () => stopTyping("addGroup") })) : /* @__PURE__ */ h("button", { type: "button", onClick: () => typing.edit("addGroup"), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "plus", size: 16, color: "var(--gold)" }), " Add group")), !loadOut && !leftView && hidden.length > 0 && /* @__PURE__ */ h(React.Fragment, null, /* @__PURE__ */ h("button", { type: "button", onClick: () => setShowHidden((v) => !v), "aria-expanded": showHidden, style: { ...styles.packTextBtn, padding: "18px 2px 0", color: "var(--dim)" } }, /* @__PURE__ */ h(Icon, { name: showHidden ? "chevronDown" : "chevronRight", size: 14, color: "var(--dim)" }), " ", "Hidden for this show (" + (mine.length - needed.length) + ")"), showHidden && /* @__PURE__ */ h("div", { style: { ...styles.packGroup, marginTop: 4 }, "data-pack-hidden": "" }, hidden.map((x, i) => /* @__PURE__ */ h("div", { key: x.id, style: { ...styles.packHidden, ...i ? styles.settingsColorRowLine : {}, ...x.inside ? { paddingLeft: 20 } : {} } }, /* @__PURE__ */ h("span", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ h("span", { style: { ...styles.packItemText, ...styles.remTextDone, display: "block", padding: 0 } }, x.name), x.sub && /* @__PURE__ */ h("span", { style: styles.packNote }, x.sub)), /* @__PURE__ */ h("button", { type: "button", "data-put-back": (x.group ? "g:" : "") + x.id, onClick: () => putBack(x), "aria-label": "Put back " + x.name, style: { ...styles.packTextBtn, minHeight: 44 } }, "Put back"))))), started && /* @__PURE__ */ h("button", { type: "button", onClick: (e) => setAskReset(e.currentTarget), style: { ...styles.packTextBtn, padding: "18px 2px 0" } }, /* @__PURE__ */ h(Icon, { name: "rotateCcw", size: 16, color: "var(--gold)" }), " ", resetLabel))),
     menu && thing(menu.id) && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-pack-menu": "" }, /* @__PURE__ */ h(FloatMenu, { key: menu.off || menu.back ? "venue" : "menu", anchor: menu.back ? backOf(menu.id) : anchorOf(menu.id), lift: !menu.back && !menu.off, header: menu.off ? "Leave off: " + nameOf(menu.id) : menu.back ? "Put back: " + nameOf(menu.id) : nameOf(menu.id), items: menuItems(), onClose: () => setMenu(null) })),
-    /* @__PURE__ */ h(UndoToast, { toast: undo && !menu && undo.toast, onUndo: () => {
+    askReset && /* @__PURE__ */ h("div", { style: styles.songMenuLayer, "data-reset-ask": "" }, /* @__PURE__ */ h(FloatMenu, { anchor: askReset, header: resetLabel + ". Are you sure?", onClose: () => setAskReset(null), items: [
+      { note: booking ? "Clears everyone's answers for this show." : loadOut ? "Clears everyone's Load out checks for this show." : "Clears everyone's checks for this show and brings back what was left off." },
+      { label: "Yes, reset", icon: "rotateCcw", danger: true, onClick: () => {
+        setAskReset(null);
+        reset();
+      } },
+      { label: "Cancel", onClick: () => setAskReset(null) }
+    ] })),
+    /* @__PURE__ */ h(UndoToast, { toast: undo && !menu && !askReset && undo.toast, onUndo: () => {
       const u = undo;
       setUndo(null);
       u.run();
